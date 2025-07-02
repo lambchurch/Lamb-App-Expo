@@ -18,6 +18,7 @@ export default function ShowWrapper(props) {
     loadingComponent,
     children,
   } = props
+  console.log('originalArgs', originalArgs)
 
   //? Render(s)
   return (
