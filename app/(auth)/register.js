@@ -54,6 +54,7 @@ export default function RegisterScreen() {
         options={{
           title: '注册',
           headerBackTitleVisible: false,
+          headerBackVisible: false,
         }}
       />
       {/*  Handle Login Response */}

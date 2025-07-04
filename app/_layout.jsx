@@ -1,10 +1,12 @@
-import { Stack } from 'expo-router/stack'
+import { router } from 'expo-router'
+import { useLayoutEffect, useEffect } from 'react'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import Toast from 'react-native-toast-message'
 import { Provider } from 'react-redux'
 import { persistStore } from 'redux-persist'
 import { PersistGate } from 'redux-persist/integration/react'
 
+import RootNavigator from '@/navigation/RootNavigator'
 import { store } from '@/store'
 
 const persistor = persistStore(store)
@@ -14,15 +16,7 @@ export default function RootLayout() {
     <Provider store={store}>
       <PersistGate loading={null} persistor={persistor}>
         <SafeAreaProvider>
-          <Stack>
-            <Stack.Screen
-              name="(main)/(tabs)"
-              options={{
-                headerShown: false,
-              }}
-            />
-            <Stack.Screen name="(main)/products/index" getId={({ params }) => params.category} />
-          </Stack>
+          <RootNavigator />
           <Toast />
         </SafeAreaProvider>
       </PersistGate>

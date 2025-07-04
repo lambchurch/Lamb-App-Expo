@@ -45,7 +45,7 @@ export default function LoginScreen() {
 
   const onSuccess = () => {
     dispatch(userLogin(data.data.token))
-    router.back()
+    router.replace('/')
   }
 
   return (
@@ -53,7 +53,7 @@ export default function LoginScreen() {
       <Stack.Screen
         options={{
           title: '登录',
-          headerBackTitleVisible: false,
+          headerBackVisible: false,
         }}
       />
       {/*  Handle Login Response */}
