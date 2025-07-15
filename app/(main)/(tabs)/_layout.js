@@ -1,36 +1,60 @@
 import { FontAwesome, Entypo, MaterialIcons, Feather } from '@expo/vector-icons'
 import { Tabs } from 'expo-router'
+import { Image } from 'react-native'
 
 export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: '#000000',
+        tabBarActiveTintColor: '#1677FF',
       }}
     >
       <Tabs.Screen
-        name="index"
+        name="message"
         options={{
-          title: 'feed',
-          tabBarIcon: ({ color }) => <Entypo name="home" size={24} color={color} />,
+          title: '消息',
+          tabBarIcon: ({ color }) => (
+            <Image
+              source={require('@/assets/icons/message.png')} // 本地图片
+              style={{ width: 26, height: 26, tintColor: color }} // 可染色
+            />
+          ),
         }}
       />
       <Tabs.Screen
-        name="category"
+        name="friends"
         options={{
-          tabBarIcon: ({ color }) => <MaterialIcons name="category" size={24} color={color} />,
+          title: '好友',
+          tabBarIcon: ({ color }) => (
+            <Image
+              source={require('@/assets/icons/friends.png')} // 本地图片
+              style={{ width: 26, height: 26, tintColor: color }} // 可染色
+            />
+          ),
         }}
       />
       <Tabs.Screen
-        name="cart"
+        name="explore"
         options={{
-          tabBarIcon: ({ color }) => <Feather name="shopping-cart" size={24} color={color} />,
+          title: '发现',
+          tabBarIcon: ({ color }) => (
+            <Image
+              source={require('@/assets/icons/explore.png')} // 本地图片
+              style={{ width: 26, height: 26, tintColor: color }} // 可染色
+            />
+          ),
         }}
       />
       <Tabs.Screen
-        name="profile"
+        name="my"
         options={{
-          tabBarIcon: ({ color }) => <FontAwesome name="user" size={24} color={color} />,
+          title: '我的',
+          tabBarIcon: ({ color }) => (
+            <Image
+              source={require('@/assets/icons/my.png')} // 本地图片
+              style={{ width: 26, height: 26, tintColor: color }} // 可染色
+            />
+          ),
         }}
       />
     </Tabs>

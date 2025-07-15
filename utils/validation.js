@@ -1,8 +1,10 @@
 import * as Yup from 'yup'
 
 export const logInSchema = Yup.object().shape({
-  email: Yup.string().required('账户邮箱必填').email('请输入正确邮箱'),
+  // email: Yup.string().required('账户邮箱必填').email('请输入正确邮箱'),
+  mobile: Yup.string().required('请输入手机号码'),
   password: Yup.string().required('请输入登录密码').min(6, '密码长度最小6位'),
+  isAgree: Yup.boolean().oneOf([true], '必须同意用户协议和隐私政策'),
 })
 
 export const registerSchema = Yup.object().shape({

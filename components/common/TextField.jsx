@@ -24,7 +24,7 @@ export default function TextField(props) {
     <View className="w-full">
       {label && <Text className="text-xs text-gray-700 ">{label}</Text>}
       <TextInput
-        className="w-full px-3 py-2.5 transition-colors border border-gray-200 rounded-md outline-none bg-zinc-50/30 focus:border-blue-600 leading-none"
+        className="w-full h-14 px-3 py-2.5 transition-colors border-none  rounded-xl outline-none  focus:border-blue-600 leading-none"
         id={name}
         value={field?.value}
         name={field.name}
@@ -32,7 +32,7 @@ export default function TextField(props) {
         onChangeText={onChangeHandler}
         ref={field.ref}
         {...inputProps}
-        style={{ marginTop: 10 }}
+        style={{ marginTop: 10, backgroundColor: 'rgba(217,217,217,0.3)' }}
       />
       <DisplayError errors={errors} />
     </View>

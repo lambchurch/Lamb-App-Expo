@@ -4,23 +4,30 @@ import Loading from '../loading/Loading'
 
 export const Button = props => {
   //? Props
-  const { isLoading = false, children, className = '', isRounded = false, ...restPropps } = props
+  const {
+    isLoading = false,
+    children,
+    className = '',
+    isRounded = false,
+    textClassName = '',
+    ...restPropps
+  } = props
 
   //? Render
   return (
     <TouchableOpacity
       disabled={isLoading}
-      className={`py-3 px-8 flex items-center outline-none rounded-md active:scale-[.98] bg-red-500 button ${isRounded ? 'rounded-3xl' : ''} ${className}
+      className={`py-3 px-8 flex items-center outline-none rounded-2xl active:scale-[.98] bg-[#1A77F2] button ${isRounded ? 'rounded-4xl' : ''} ${className}
     `}
       {...restPropps}
     >
-      {isLoading ? <Loading /> : <Text className="text-white">{children}</Text>}
+      {isLoading ? <Loading /> : <Text className={`text-white ${textClassName}`}>{children}</Text>}
     </TouchableOpacity>
   )
 }
 
 export const LoginBtn = ({ children, ...restPropps }) => (
-  <Button className="mx-auto rounded-3xl w-44" {...restPropps}>
+  <Button className="mx-auto  w-full bg-[#ADB5BD]/30 " textClassName="text-black" {...restPropps}>
     {children}
   </Button>
 )
