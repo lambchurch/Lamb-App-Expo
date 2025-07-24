@@ -4,9 +4,13 @@ import { setupListeners } from '@reduxjs/toolkit/query'
 import { persistReducer } from 'redux-persist'
 
 //? Reducers
+import friendsReducer from './slices/friends.slice'
 import userReducer from './slices/user.slice'
 
 import apiSlice from '@/services/api'
+//? Actions
+export * from './slices/user.slice'
+export * from './slices/friends.slice'
 
 const persistConfig = {
   key: 'root',
@@ -15,13 +19,12 @@ const persistConfig = {
 }
 
 const userPersistedReducer = persistReducer(persistConfig, userReducer)
-
-//? Actions
-export * from './slices/user.slice'
+const friendsPersistedReducer = persistReducer(persistConfig, friendsReducer)
 
 export const store = configureStore({
   reducer: {
     user: userPersistedReducer,
+    friends: friendsPersistedReducer,
     [apiSlice.reducerPath]: apiSlice.reducer,
   },
   middleware: getDefaultMiddleware =>

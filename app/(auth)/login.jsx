@@ -1,5 +1,6 @@
 import { yupResolver } from '@hookform/resolvers/yup'
 import { Link, Stack, useRouter } from 'expo-router'
+import md5 from 'md5'
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { Text, View, Image } from 'react-native'
@@ -40,25 +41,24 @@ export default function LoginScreen() {
 
   //? Focus On Mount
   useEffect(() => {
-    setFocus('name')
+    setFocus('moblie')
   }, [])
 
   //? Handlers
   const onSubmit = ({ mobile, password, isAgree }) => {
-    console.log('mobie , password', mobile, password)
-
+    const encryptedPassword = md5(password)
     if (mobile && password) {
-      // login({
-      //   body: { mobile, password },
-      // })
+      login({
+        body: { mobile, password: encryptedPassword },
+      })
     }
   }
 
   const onSuccess = () => {
-    console.log('data', data)
-
-    dispatch(userLogin(data.data.token))
-    router.replace('/')
+    if (data.code == 20000) {
+      dispatch(userLogin(data.data.token))
+      router.replace('/message')
+    }
   }
 
   return (
@@ -73,17 +73,22 @@ export default function LoginScreen() {
         <HandleResponse
           isError={isError}
           isSuccess={isSuccess}
-          error={error?.data?.message || '发生异常'}
-          message={data?.message}
+          error={error?.data?.msg || '发生异常'}
+          message={data?.msg}
           onSuccess={onSuccess}
         />
       )}
       <View className="h-[100%]  bg-white pt-5">
         <View className="w-[100vw] px-8  space-y-11">
-          {/* <Logo className="mx-auto w-40 h-16" /> */}
           <Text className="text-3xl text-center font-semibold">密码登录</Text>
           <View className="space-y-2 -mb-10">
-            <PhoneInputField
+            {/* <PhoneInputField
+              errors={formErrors.mobile}
+              placeholder="请输入手机号码"
+              name="mobile"
+              control={control}
+            /> */}
+            <TextField
               errors={formErrors.mobile}
               placeholder="请输入手机号码"
               name="mobile"

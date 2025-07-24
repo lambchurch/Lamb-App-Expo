@@ -6,14 +6,9 @@ const baseQuery = fetchBaseQuery({
   timeout: 30000,
   prepareHeaders: (headers, { getState }) => {
     const token = getState().user.token
-    if (token) headers.set('authorization', token)
+    if (token) headers.set('X-Token', token)
+    __DEV__ && console.log('\x1b[36m', 'Headers:', headers)
     return headers
-    // const userInfo = getState().authUser.userInfo
-    // if (userInfo && userInfo.xtoken) {
-    //   headers.set('X-Token', userInfo.xtoken)
-    // }
-    // __DEV__ && console.log('\x1b[36m', 'Headers:', headers)
-    // return headers
   },
 })
 // fetchBaseQuery({
@@ -75,7 +70,7 @@ const baseQueryWithInterceptor = retry(
 const apiSlice = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithInterceptor,
-  tagTypes: ['User', 'Review', 'Details', 'Order', 'Product', 'Category', 'Slider', 'Banner'],
+  tagTypes: ['User', 'Explore', 'Friends', 'Message', 'My'],
   endpoints: builder => ({}),
 })
 

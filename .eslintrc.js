@@ -4,4 +4,7 @@ module.exports = {
   env: {
     node: true,
   },
+  rules: {
+    'import/no-duplicates': 'warn', // 添加规则
+  },
 }

@@ -2,34 +2,17 @@ import apiSlice from './api'
 
 export const userApiSlice = apiSlice.injectEndpoints({
   endpoints: builder => ({
-    // login: builder.mutation({
-    //   query: ({ body }) => ({
-    //     url: '/api/auth/login',
-    //     method: 'POST',
-    //     body,
-    //   }),
-    //   invalidatesTags: [
-    //     'User',
-    //     'Review',
-    //     'Details',
-    //     'Order',
-    //     'Product',
-    //     'Category',
-    //     'Slider',
-    //     'Banner',
-    //   ],
-    // }),
     login: builder.mutation({
       query: ({ body }) => ({
         url: '/api/open/member/auth',
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['User'],
+      invalidatesTags: ['User', 'Explore', 'Friends', 'Message', 'My'],
     }),
     getUserInfo: builder.query({
       query: () => ({
-        url: '/api/auth/user',
+        url: '/api/member/basic',
         method: 'GET',
       }),
       providesTags: ['User'],
@@ -41,16 +24,7 @@ export const userApiSlice = apiSlice.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: [
-        'User',
-        'Review',
-        'Details',
-        'Order',
-        'Product',
-        'Category',
-        'Slider',
-        'Banner',
-      ],
+      invalidatesTags: ['User', 'Explore', 'Friends', 'Message', 'My'],
     }),
     getUsers: builder.query({
       query: ({ page }) => ({

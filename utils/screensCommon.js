@@ -15,3 +15,13 @@ export const screenOptionsHasTitle = {
     fontSize: 20, // 字号
   },
 }
+export const screenOptionsHasTitleBack = {
+  headerTintColor: '#000',
+  headerBackVisible: false,
+  headerShadowVisible: false,
+  headerTitleStyle: {
+    fontWeight: 'bold', // 字重
+    fontSize: 20, // 字号
+  },
+  headerLeft: () => <RouterbackButton isText={false} />,
+}
