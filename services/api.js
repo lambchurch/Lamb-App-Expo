@@ -11,26 +11,18 @@ const baseQuery = fetchBaseQuery({
     return headers
   },
 })
-// fetchBaseQuery({
-//   baseUrl: process.env.EXPO_PUBLIC_BASE_URL,
-//   prepareHeaders: (headers, { getState }) => {
-//     const token = getState().user.token
-//     if (token) headers.set('authorization', token)
-//     return headers
-//   },
-// }),
 // 拦截器
 const baseQueryWithInterceptor = retry(
   async (args, api, extraOptions) => {
     // __DEV__ && console.log('')
-    // __DEV__ && console.log('\x1b[34m', 'Request:', new Date(), args)
+    __DEV__ && console.log('\x1b[34m', 'Request:', new Date(), args)
 
     const result = await baseQuery(args, api, extraOptions)
-    // __DEV__ && console.log('')
+    // __DEV__ && console.log('result', JSON.stringify(result, null, 2))
     // __DEV__ && console.log('\x1b[38;5;28m', 'Response:', new Date(), args)
     const { error, meta } = result
     if (error) {
-      __DEV__ && console.log('\x1b[31m', 'Response:', result)
+      // __DEV__ && console.log('\x1b[31m', 'Response:', result)
 
       // 对mint接口做特殊处理，如果超时的话不retry
       // 因为这个接口后端那边是异步，有可能前端超时，后端已经成功了
@@ -43,32 +35,31 @@ const baseQueryWithInterceptor = retry(
     } else {
       const data = result.data
 
-      // __DEV__ && console.log('\x1b[37m', 'Response:', data)
-      // if (data?.code !== 20000) {
-      //   __DEV__ && console.log('\x1b[33m', new Date(), data?.code, data?.msg)
-      //   // 50018-登录过期，跳转到登录页
-      //   // if (data?.code === 50018) {
-      //   //   const state = NavigationService.getRootState()
-      //   //   // 通过route name判断是否已经跳转
-      //   //   // 防止多次跳转
-      //   //   if (state?.routes[0].name !== 'Login') {
-      //   //router.replace('Login')
-      //   //   }
-      //   // }
-      // }
-      if (data?.code == 401) {
-        router.replace('/login')
+      __DEV__ && console.log('\x1b[37m', 'Response:', data)
+      if (data?.code !== 20000) {
+        __DEV__ && console.log('\x1b[33m', new Date(), data?.code, data?.msg)
+        // 50018-登录过期，跳转到登录页
+        if (data?.code === 50018) {
+          // 获取当前路由状态
+          // 通过route name判断是否已经跳转
+          // 防止多次跳转
+          // if (currentRouteName !== 'login') {
+          // router.replace('/login')
+          // }
+          router.replace('/login')
+        }
       }
     }
     __DEV__ && console.log('result', result)
     return result
   },
   {
-    maxRetries: 5,
+    maxRetries: 2,
   }
 )
 const apiSlice = createApi({
   reducerPath: 'api',
+  keepUnusedDataFor: 30,
   baseQuery: baseQueryWithInterceptor,
   tagTypes: ['User', 'Explore', 'Friends', 'Message', 'My'],
   endpoints: builder => ({}),

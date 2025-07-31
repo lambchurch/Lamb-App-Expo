@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "c-shopping-rn",
-    "slug": "c-shopping-rn",
+    "name": "lamb-app",
+    "slug": "lamb-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/images/start.png",
     "userInterfaceStyle": "light",
     "experiments": {
       "tsconfigPaths": true

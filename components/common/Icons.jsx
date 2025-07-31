@@ -9,6 +9,7 @@ import {
   FontAwesome,
   Entypo,
   FontAwesome6,
+  MaterialDesignIcons,
 } from '@expo/vector-icons'
 
 const Icons = {
@@ -22,6 +23,7 @@ const Icons = {
   AntDesign,
   SimpleLineIcons,
   Entypo,
+  MaterialDesignIcons,
 }
 
 export default Icons

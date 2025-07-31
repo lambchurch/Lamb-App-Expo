@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect } from 'react'
 import { useUserInfo } from '@/hooks'
 
 export default function useInitialState() {
-  const { isVerify } = useUserInfo()
+  const { isVerify, mustAuthAction } = useUserInfo()
   /**
    * 非登录状态需要立即显示内容页面
    */
@@ -15,12 +15,16 @@ export default function useInitialState() {
   //   }
   // }, [isLogined])
   useEffect(() => {
-    console.log('isVerify', isVerify)
     setTimeout(() => {
       if (isVerify) {
         router.replace('(main)/(tabs)/message')
+      } else {
+        mustAuthAction()
       }
     }, 0)
+    // setTimeout(() => {
+    //   router.push('/login')
+    // }, 0)
   }, [isVerify])
   const info = null
 
