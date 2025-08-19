@@ -6,7 +6,7 @@ import { Image, TouchableOpacity, View, Text, SectionList } from 'react-native'
 import { LoginBtn, ShowWrapper, Search } from '@/components'
 import Icons from '@/components/common/Icons'
 import { useVerify, useAppDispatch } from '@/hooks'
-import { useGetFriendsListQuery, useLazyGetFriendsListQuery } from '@/services'
+import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
 import { screenOptionsHasTitle, getFirstLetter } from '@/utils'
 
 export default function FriendsScreen() {
@@ -15,66 +15,56 @@ export default function FriendsScreen() {
   const isVerify = useVerify()
   const flashListRef = useRef<FlashList<any>>(null)
   // const [isVerify, setIsVerify] = useState(true)
-  const { data, isLoading, error, isError, isSuccess } = useGetFriendsListQuery(undefined, {
+  const { data: friendData, isLoading: isFriendloading } = useGetFriendsListQuery(undefined, {
     skip: !isVerify, //没有验证则不发送请求
   })
-  // const data = {
-  //   data: [
-  //     {
-  //       id: '1',
-  //       name: '张三',
-  //       description: '张三的描述',
-  //
-  //     },
-  //     {
-  //       id: '2',
-  //       name: '李四',
-  //     },
-  //     {
-  //       id: '3',
-  //       name: 'w四',
-  //     },
-  //     {
-  //       id: '4',
-  //       name: 'y李四',
-  //     },
-  //     {
-  //       id: '5',
-  //       name: 'z李四',
-  //     },
-  //     {
-  //       id: '5',
-  //       name: 'a李四',
-  //     },
-  //     {
-  //       id: '5',
-  //       name: 'b李四',
-  //     },
-  //     {
-  //       id: '5',
-  //       name: 'c李四',
-  //     },
-  //     {
-  //       id: '5',
-  //       name: 'd李四',
-  //     },
-  //     {
-  //       id: '5',
-  //       name: 'e李四',
-  //     },
-  //   ],
-  // }
+  const {
+    data: groupData,
+    isLoading,
+    error,
+    isError,
+    isSuccess,
+  } = useGetGroupListQuery(undefined, {
+    skip: !isVerify, //没有验证则不发送请求
+  })
+
+  const groupsList = useMemo(() => {
+    if (!groupData?.data || !Array.isArray(groupData.data)) {
+      return []
+    }
+    const flatData: any[] = []
+    flatData.push({
+      type: 'header',
+      title: '我的群组',
+    })
+    groupData.data
+      .sort((a, b) => {
+        const nameA = a.name || ''
+        const nameB = b.name || ''
+        return nameA.localeCompare(nameB)
+      })
+      .forEach(group => {
+        flatData.push({
+          type: 'item',
+          key: 'group',
+          data: group,
+        })
+      })
+    return flatData
+
+    // 排序
+  }, [groupData])
 
   // 处理好友数据，按字母分组
   const groupedFriends = useMemo(() => {
-    if (!data?.data || !Array.isArray(data.data)) {
+    if (!friendData?.data || !Array.isArray(friendData.data)) {
       return []
     }
 
     // 按首字母分组
     const groups: { [key: string]: any[] } = {}
 
-    data.data.forEach((friend: any) => {
+    friendData.data.forEach((friend: any) => {
       const friendInfo = friend.contactee
       const firstLetter = getFirstLetter(friendInfo.displayName || friendInfo.nickname || '未知')
       if (!groups[firstLetter]) {
@@ -94,17 +84,16 @@ export default function FriendsScreen() {
           return nameA.localeCompare(nameB)
         }),
       }))
-    console.log('sourtedGroups', sortedGroups)
 
     return sortedGroups
-  }, [data])
-  // 将分组数据转换为扁平化的列表
+  }, [friendData])
+  // 处理数据生成索引和表头
   const { flatListData, stickyHeaderIndices, groupIndexMap } = useMemo(() => {
     const flatData: any[] = []
-    const headerIndices: number[] = []
+    const headerIndices: number[] = [0]
     const indexMap: { [key: string]: number } = {} // 记录每个分组的起始索引
-    let currentIndex = 0
-
+    let currentIndex = groupsList.length
+    // groupedFriends.push()
     groupedFriends.forEach(group => {
       // 添加分组标题（记录索引位置）
       indexMap[group.title] = currentIndex
@@ -119,6 +108,7 @@ export default function FriendsScreen() {
       group.data.forEach(friend => {
         flatData.push({
           type: 'item',
+          key: 'friends',
           data: friend,
         })
         currentIndex++
@@ -130,7 +120,7 @@ export default function FriendsScreen() {
       stickyHeaderIndices: headerIndices,
       groupIndexMap: indexMap, // 返回分组索引映射
     }
-  }, [groupedFriends])
+  }, [groupedFriends, groupsList])
   const scrollToGroup = (letter: string) => {
     const index = groupIndexMap[letter]
     if (index !== undefined && flashListRef.current) {
@@ -159,8 +149,11 @@ export default function FriendsScreen() {
       </View>
     )
   }
-  const goTodetails = (index: number) => {
+  const goToFriendsDetails = (index: number) => {
     router.push(`/friendDetail/${index}`)
+  }
+  const goToGroupDetails = (index: number) => {
+    router.push(`/groupDetail/${index}`)
   }
   return (
     <>
@@ -172,7 +165,7 @@ export default function FriendsScreen() {
       />
       <View className="flex flex-row px-4 bg-white">
         <View className="w-11/12">
-          <Search className="flex-1" />
+          <Search className="flex-1" onPress={() => router.push('/search')} />
         </View>
         <Icons.Feather name="user-plus" size={28} className="icon text-[#1677FF] ml-2" />
       </View>
@@ -194,7 +187,7 @@ export default function FriendsScreen() {
       </View>
       <View style={{ flex: 1 }}>
         <FlashList
-          data={flatListData}
+          data={[...groupsList, ...flatListData]}
           ref={flashListRef}
           renderItem={({ item, index }) => {
             if (item.type === 'header') {
@@ -204,27 +197,52 @@ export default function FriendsScreen() {
                 </View>
               )
             }
-            return (
-              <TouchableOpacity
-                className="flex flex-row px-4 items-center bg-white"
-                onPress={() => goTodetails(item.data.contactee.id)}
-              >
-                <Image
-                  className="rounded-sm my-2"
-                  style={{ width: 36, height: 36 }}
-                  source={
-                    item.data.avatar
-                      ? { uri: item.data.contactee.avatar }
-                      : require('@/assets/images/friends.png')
-                  }
-                />
-                <View className="flex-1 h-12 flex-row items-center ml-4 border-b border-[#000]/5">
-                  <Text className="text-base">
-                    {item.data.contactee.displayName || item.data.contactee.nickname || '未知好友'}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            )
+            if (item.type === 'item' && item.key == 'friends') {
+              return (
+                <TouchableOpacity
+                  className="flex flex-row px-4 items-center bg-white"
+                  onPress={() => goToFriendsDetails(item.data.contactee.id)}
+                >
+                  <Image
+                    className="rounded-sm my-2"
+                    style={{ width: 36, height: 36 }}
+                    source={
+                      item.data.avatar
+                        ? { uri: item.data.contactee.avatar }
+                        : require('@/assets/images/friends.png')
+                    }
+                  />
+                  <View className="flex-1 h-14 flex-row items-center ml-4 border-b border-[#000]/5">
+                    <Text className="text-base">
+                      {item.data.contactee.displayName ||
+                        item.data.contactee.nickname ||
+                        '未知好友'}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              )
+            }
+            if (item.type === 'item' && item.key == 'group') {
+              return (
+                <TouchableOpacity
+                  className="flex flex-row px-4 items-center bg-white"
+                  onPress={() => goToGroupDetails(item.data.id)}
+                >
+                  <Image
+                    className="rounded-sm my-2"
+                    style={{ width: 36, height: 36 }}
+                    source={
+                      item.data.avatar
+                        ? { uri: item.data.avatar }
+                        : require('@/assets/images/friends.png')
+                    }
+                  />
+                  <View className="flex-1 h-14 flex-row items-center ml-4 border-b border-[#000]/5">
+                    <Text className="text-base">{item.data.name || '未知群组'}</Text>
+                  </View>
+                </TouchableOpacity>
+              )
+            }
           }}
           stickyHeaderIndices={stickyHeaderIndices} // 分组头的索引
           estimatedItemSize={50}

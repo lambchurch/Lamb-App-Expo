@@ -1,21 +1,39 @@
 import { FlashList } from '@shopify/flash-list'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
-import { Image, TouchableOpacity, View, Text, TextInput, Dimensions } from 'react-native'
+import _ from 'lodash'
+import { useState, useMemo } from 'react'
+import {
+  Image,
+  TouchableOpacity,
+  View,
+  Text,
+  ScrollView,
+  TextInput,
+  Dimensions,
+} from 'react-native'
 
 import { LoginBtn, ShowWrapper, RouterbackButton } from '@/components'
-import Icons from '@/components/common/Icons'
 import { screenOptionsHasTitleBack } from '@/utils'
 
-export default function FriendDetail() {
+export default function GroupDetail() {
   const router = useRouter()
   const [isShowRemark, setIsShowRemark] = useState(false)
   const [remark, setRemark] = useState('')
   const [isNotice, setIsNotice] = useState(true)
   const [videoList, setVideoList] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}])
-  const { id } = useLocalSearchParams()
-  console.log('id', id)
+  const [memberList, setMemberList] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}])
+  const { id: groupId } = useLocalSearchParams()
+  console.log('id', groupId)
+  const memberLists = useMemo(() => {
+    const data = _.cloneDeep(memberList)
+    if (data.length - 1 >= 9) {
+      return data.slice(0, 10)
+    } else {
+      data.push({})
+      return data
+    }
+  }, [memberList])
   const remarkChange = () => {
     setIsShowRemark(!isShowRemark)
   }
@@ -23,6 +41,8 @@ export default function FriendDetail() {
   // 计算每个盒子的尺寸（考虑间距）
   const ITEM_MARGIN = 4
   const ITEM_SIZE = (screenWidth - ITEM_MARGIN * 4) / 3 // (屏幕宽度 - 总间距) / 3
+  const ITEM_MARGIN_SIX = 5
+  const ITEM_SIZE_SIX = (screenWidth - ITEM_MARGIN_SIX * 4) / 6
 
   return (
     <>
@@ -31,14 +51,7 @@ export default function FriendDetail() {
           ...screenOptionsHasTitleBack,
           title: '',
           headerRight: () => (
-            <View className="flex flex-row items-center space-x-4">
-              <TouchableOpacity onPress={() => {}}>
-                <Image
-                  className=""
-                  style={{ width: 24, height: 24 }}
-                  source={require('@/assets/icons/sc.png')}
-                />
-              </TouchableOpacity>
+            <View className="">
               <TouchableOpacity onPress={() => {}}>
                 <Image
                   className=""
@@ -50,27 +63,26 @@ export default function FriendDetail() {
           ),
         }}
       />
-      <View className="bg-[#fafbfc] h-full">
-        <View className="flex justify-center items-center bg-white py-4">
+      <ScrollView className="bg-[#fafbfc]">
+        <View className="flex justify-center items-center bg-white pb-3">
           <Image
             source={require('@/assets/images/friends.png')} // 静态资源路径
-            style={{ width: 80, height: 80 }}
-            className="inline-block  mb-4"
+            style={{ width: 44, height: 44 }}
+            className="inline-block  mb-1"
           />
-          <Text className="text-lg font-bold text-xl ">特仑苏之名</Text>
           <View className="flex flex-row justify-center items-center space-x-2 mt-1">
             {!isShowRemark && (
-              <Text className="text-xs text-[#6f747e] ">{remark ? remark : '备注名字'}</Text>
+              <Text className="text-lg font-bold text-xl ">{remark ? remark : '灯光组'}</Text>
             )}
             {isShowRemark && (
               <TextInput
-                placeholder="请输入备注姓名"
+                placeholder="请输入群聊名称"
                 value={remark} // 绑定状态值
                 onChangeText={setRemark} // 设置值改变时的回调
                 style={{
                   minWidth: 120,
-                  fontSize: 12,
-                  height: 20,
+                  fontSize: 18,
+                  height: 40,
                 }}
                 onSubmitEditing={() => {
                   // 用户按下回车键时的处理
@@ -83,11 +95,71 @@ export default function FriendDetail() {
             {!isShowRemark && (
               <TouchableOpacity onPress={() => setIsShowRemark(true)}>
                 <Image
-                  style={{ width: 15, height: 12, tintColor: '#6f747e' }}
+                  style={{ width: 19, height: 15, tintColor: '#0F1828' }}
                   source={require('@/assets/icons/user-edit.png')}
                 />
               </TouchableOpacity>
             )}
+          </View>
+        </View>
+        <View className=" bg-white my-2 py-2">
+          <View className="flex-row items-stretch justify-between w-full px-4 mb-2">
+            <Text className="text-base ">群成员（999）</Text>
+            <TouchableOpacity
+              onPress={() => {
+                router.push('/groupDetail/groupAllFriends/' + groupId)
+              }}
+            >
+              <Text className="text-sm font-medium text-[#1677FF]">查看全部</Text>
+            </TouchableOpacity>
+          </View>
+          <View className="flex-row items-center  w-full flex-wrap px-3">
+            {memberLists.map((item, index) => {
+              if (index === memberLists.length - 1) {
+                return (
+                  <TouchableOpacity
+                    style={{
+                      width: ITEM_SIZE_SIX,
+                      height: ITEM_SIZE_SIX + 15,
+                      margin: ITEM_MARGIN_SIX, // 每个边距的一半，实现均匀间距
+                    }}
+                    key={index}
+                    onPress={() => {}}
+                  >
+                    <View
+                      className="flex items-center justify-center bg-[#F5F5F5] rounded-xl"
+                      style={{ width: ITEM_SIZE_SIX, height: ITEM_SIZE_SIX }}
+                    >
+                      <Image
+                        style={{ width: 14, height: 14, marginBottom: 1 }}
+                        source={require('@/assets/icons/add.png')}
+                      />
+                    </View>
+                    <Text className="text-xs text-[#313131]">邀请好友</Text>
+                  </TouchableOpacity>
+                )
+              }
+              return (
+                <TouchableOpacity
+                  style={{
+                    width: ITEM_SIZE_SIX,
+                    height: ITEM_SIZE_SIX + 15,
+                    margin: ITEM_MARGIN_SIX, // 每个边距的一半，实现均匀间距
+                  }}
+                  key={index}
+                  onPress={() => {}}
+                >
+                  <View className="flex items-center justify-center">
+                    <Image
+                      style={{ width: ITEM_SIZE_SIX, height: ITEM_SIZE_SIX, marginBottom: 1 }}
+                      source={require('@/assets/images/friends.png')}
+                      className="rounded-xl"
+                    />
+                    <Text className="text-xs text-[#313131]">群成员</Text>
+                  </View>
+                </TouchableOpacity>
+              )
+            })}
           </View>
         </View>
         <View className="flex-row items-center justify-around bg-white my-2 py-2">
@@ -133,9 +205,23 @@ export default function FriendDetail() {
             </TouchableOpacity>
           )}
         </View>
+        <View className="bg-white my-2">
+          <View className="flex-row items-stretch justify-between w-full px-4 mb-2 pt-2">
+            <Text className="text-base font-medium">群公告</Text>
+            <TouchableOpacity onPress={() => {}}>
+              <Text className="text-sm font-medium text-[#1677FF]">编辑</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View className="h-24 text-[#4D4D4C] px-4">
+            <Text>
+              兄弟们确定了，炉石商店4款皮肤已进入倒计时，包括战士钻石皮肤“拉希奥合集”、圣骑士“神圣之火提里奥”、萨满“冰霜之王埃霍恩”以及猎人“燃烧邪焰哈卡”。
+            </Text>
+          </View>
+        </View>
         <View className="flex-1 bg-white">
-          <Text className="text-base font-medium py-2 pl-4">聊天媒体库</Text>
-          <View className="flex-1">
+          <Text className="text-base font-medium py-2 pl-4">媒体库</Text>
+          {/* <View className="flex-1">
             <FlashList
               data={videoList}
               renderItem={({ item, index }) => {
@@ -149,7 +235,7 @@ export default function FriendDetail() {
                     onPress={() => {}}
                   >
                     <View className="border-[1px] border-gray-300 flex-1 w-full h-full">
-                      <Text>视频{index}</Text>
+                      <Text>{index}</Text>
                     </View>
                   </TouchableOpacity>
                 )
@@ -160,28 +246,28 @@ export default function FriendDetail() {
                 paddingHorizontal: ITEM_MARGIN / 2,
               }}
             />
+          </View> */}
+          <View className="flex-1 flex-row flex-wrap">
+            {videoList.map((item, index) => {
+              return (
+                <TouchableOpacity
+                  style={{
+                    width: ITEM_SIZE,
+                    height: ITEM_SIZE,
+                    margin: ITEM_MARGIN / 2, // 每个边距的一半，实现均匀间距
+                  }}
+                  key={index}
+                  onPress={() => {}}
+                >
+                  <View className="border-[1px] border-gray-300 flex-1 w-full h-full">
+                    <Text>视频{index}</Text>
+                  </View>
+                </TouchableOpacity>
+              )
+            })}
           </View>
         </View>
-        <LinearGradient
-          colors={['rgba(255,255,255,0)', 'rgba(255,255,255,1)']}
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: 311,
-          }}
-        />
-        <View className="px-5 absolute bottom-10 w-full">
-          <LoginBtn
-            onPress={() => {}}
-            className="mt-5 bg-[#1677FF] rounded-xl"
-            textClassName="text-white"
-          >
-            开始聊天
-          </LoginBtn>
-        </View>
-      </View>
+      </ScrollView>
 
       {/* <ShowWrapper
         error={error}

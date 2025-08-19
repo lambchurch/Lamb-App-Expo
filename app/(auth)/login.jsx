@@ -105,9 +105,12 @@ export default function LoginScreen() {
             <LoginBtn isLoading={isLoading} onPress={handleSubmit(onSubmit)}>
               完成
             </LoginBtn>
-            <View>
+            <View className="pt-2">
               <CheckBoxField errors={formErrors.isAgree} name="isAgree" control={control} />
-              <Text className="mr-2 text-black/60 text-xs mt-1 absolute right-0 top-4">
+              <Text
+                className="mr-2 text-black/60 text-xs mt-1 absolute"
+                style={{ top: 6, left: 20 }}
+              >
                 我已阅读并同意羊光的
                 <Link href="/user-agreement" className="text-blue-500">
                   《用户协议》

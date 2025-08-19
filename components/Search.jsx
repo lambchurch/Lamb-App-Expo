@@ -5,9 +5,10 @@ import { Text, TouchableOpacity, View } from 'react-native'
 import Icons from './common/Icons'
 
 export default function Search(props) {
+  const { onPress } = props
   //? Handlers
   const handleSearch = () => {
-    router.push('/search')
+    onPress()
   }
 
   //? Render(s)

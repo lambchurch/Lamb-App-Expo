@@ -1,4 +1,4 @@
-import { router } from 'expo-router'
+import { router, useRootNavigationState } from 'expo-router'
 // import * as SplashScreen from 'expo-splash-screen'
 import { useEffect, useLayoutEffect } from 'react'
 
@@ -22,9 +22,6 @@ export default function useInitialState() {
         mustAuthAction()
       }
     }, 0)
-    // setTimeout(() => {
-    //   router.push('/login')
-    // }, 0)
   }, [isVerify])
   const info = null
 

@@ -2,7 +2,15 @@ import { FlashList } from '@shopify/flash-list'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
-import { Image, TouchableOpacity, View, Text, TextInput, Dimensions } from 'react-native'
+import {
+  Image,
+  TouchableOpacity,
+  View,
+  Text,
+  TextInput,
+  Dimensions,
+  ScrollView,
+} from 'react-native'
 
 import { LoginBtn, ShowWrapper, RouterbackButton } from '@/components'
 import Icons from '@/components/common/Icons'
@@ -50,7 +58,7 @@ export default function FriendDetail() {
           ),
         }}
       />
-      <View className="bg-[#fafbfc] h-full">
+      <ScrollView className="bg-[#fafbfc]">
         <View className="flex justify-center items-center bg-white py-4">
           <Image
             source={require('@/assets/images/friends.png')} // 静态资源路径
@@ -133,54 +141,47 @@ export default function FriendDetail() {
             </TouchableOpacity>
           )}
         </View>
-        <View className="flex-1 bg-white">
+        <View className=" bg-white">
           <Text className="text-base font-medium py-2 pl-4">聊天媒体库</Text>
-          <View className="flex-1">
-            <FlashList
-              data={videoList}
-              renderItem={({ item, index }) => {
-                return (
-                  <TouchableOpacity
-                    style={{
-                      width: ITEM_SIZE,
-                      height: ITEM_SIZE,
-                      margin: ITEM_MARGIN / 2, // 每个边距的一半，实现均匀间距
-                    }}
-                    onPress={() => {}}
-                  >
-                    <View className="border-[1px] border-gray-300 flex-1 w-full h-full">
-                      <Text>视频{index}</Text>
-                    </View>
-                  </TouchableOpacity>
-                )
-              }}
-              numColumns={3} // 关键：设置每行显示3列
-              estimatedItemSize={ITEM_SIZE}
-              contentContainerStyle={{
-                paddingHorizontal: ITEM_MARGIN / 2,
-              }}
-            />
+          <View className="flex-1 flex-row flex-wrap">
+            {videoList.map((item, index) => {
+              return (
+                <TouchableOpacity
+                  style={{
+                    width: ITEM_SIZE,
+                    height: ITEM_SIZE,
+                    margin: ITEM_MARGIN / 2, // 每个边距的一半，实现均匀间距
+                  }}
+                  key={index}
+                  onPress={() => {}}
+                >
+                  <View className="border-[1px] border-gray-300 flex-1 w-full h-full">
+                    <Text>视频{index}</Text>
+                  </View>
+                </TouchableOpacity>
+              )
+            })}
           </View>
         </View>
-        <LinearGradient
-          colors={['rgba(255,255,255,0)', 'rgba(255,255,255,1)']}
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: 311,
-          }}
-        />
-        <View className="px-5 absolute bottom-10 w-full">
-          <LoginBtn
-            onPress={() => {}}
-            className="mt-5 bg-[#1677FF] rounded-xl"
-            textClassName="text-white"
-          >
-            开始聊天
-          </LoginBtn>
-        </View>
+      </ScrollView>
+      <LinearGradient
+        colors={['rgba(255,255,255,0)', 'rgba(255,255,255,1)']}
+        style={{
+          position: 'absolute',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          height: 100,
+        }}
+      />
+      <View className="px-5 absolute bottom-10 w-full">
+        <LoginBtn
+          onPress={() => {}}
+          className="mt-5 bg-[#1677FF] rounded-xl"
+          textClassName="text-white"
+        >
+          开始聊天
+        </LoginBtn>
       </View>
 
       {/* <ShowWrapper

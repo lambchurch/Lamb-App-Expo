@@ -1,9 +1,11 @@
-import { CheckBox, Icon } from '@rneui/themed'
+// import { CheckBox, Icon } from '@rneui/themed'
 import { Fragment, useState } from 'react'
 import { Control, useController } from 'react-hook-form'
 import { View, Text, Link } from 'react-native'
 
 import DisplayError from './DisplayError'
+
+import Checkbox from '@/components/Checkbox'
 
 const CheckBoxField = props => {
   //? Props
@@ -18,7 +20,7 @@ const CheckBoxField = props => {
   //? Render(s)
   return (
     <View className="w-full">
-      <CheckBox
+      {/* <CheckBox
         title={label}
         checked={field.value}
         onPress={toggleCheckbox}
@@ -28,6 +30,17 @@ const CheckBoxField = props => {
         wrapperStyle={{
           marginLeft: -20,
           marginBottom: -17,
+        }}
+      /> */}
+      <Checkbox
+        text={label}
+        isChecked={field.value}
+        size={12}
+        fillColor="#F4F4F4"
+        unfillColor="#F4F4F4"
+        disableBuiltInState
+        onPress={() => {
+          toggleCheckbox()
         }}
       />
       <DisplayError errors={errors} />

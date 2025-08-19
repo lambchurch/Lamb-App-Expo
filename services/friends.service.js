@@ -12,4 +12,4 @@ export const friendsApiSlice = apiSlice.injectEndpoints({
   }),
 })
 
-export const { useGetFriendsListQuery, useLazyGetFriendsListQuery } = friendsApiSlice
+export const { useGetFriendsListQuery } = friendsApiSlice

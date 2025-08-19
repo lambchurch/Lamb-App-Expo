@@ -1,5 +1,8 @@
 import { createApi, fetchBaseQuery, retry } from '@reduxjs/toolkit/query/react'
-import { router, Stack, useNavigation, usePathname } from 'expo-router'
+import * as Linking from 'expo-linking'
+import { router } from 'expo-router'
+
+import NavigationService from '@/navigation/NavigationService'
 
 const baseQuery = fetchBaseQuery({
   baseUrl: process.env.EXPO_PUBLIC_BASE_URL,
@@ -43,10 +46,14 @@ const baseQueryWithInterceptor = retry(
           // 获取当前路由状态
           // 通过route name判断是否已经跳转
           // 防止多次跳转
+          const currentRouteName = NavigationService.getCurrentRoute().name
+          __DEV__ && console.log('\x1b[33m', new Date(), 'currentRouteName', currentRouteName)
           // if (currentRouteName !== 'login') {
-          // router.replace('/login')
+          //   router.replace('/login')
           // }
-          router.replace('/login')
+          if (currentRouteName !== 'message' && currentRouteName !== 'login') {
+            router.replace('/login')
+          }
         }
       }
     }
@@ -61,7 +68,7 @@ const apiSlice = createApi({
   reducerPath: 'api',
   keepUnusedDataFor: 30,
   baseQuery: baseQueryWithInterceptor,
-  tagTypes: ['User', 'Explore', 'Friends', 'Message', 'My'],
+  tagTypes: ['User', 'Explore', 'Friends', 'Message', 'My', 'Group'],
   endpoints: builder => ({}),
 })
 
