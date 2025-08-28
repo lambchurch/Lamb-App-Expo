@@ -6,5 +6,6 @@ module.exports = {
   },
   rules: {
     'import/no-duplicates': 'warn', // 添加规则
+    'no-undef': 'off',
   },
 }

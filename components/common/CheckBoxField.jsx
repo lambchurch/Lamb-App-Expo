@@ -7,7 +7,7 @@ import DisplayError from './DisplayError'
 
 import Checkbox from '@/components/Checkbox'
 
-const CheckBoxField = props => {
+export default function CheckBoxField(props) {
   //? Props
   const { label, name, control, errors } = props
   //? Form Hook
@@ -47,5 +47,3 @@ const CheckBoxField = props => {
     </View>
   )
 }
-
-export default CheckBoxField

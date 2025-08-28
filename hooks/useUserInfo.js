@@ -18,7 +18,7 @@ export default function useUserInfo() {
 
   const mustAuthAction = nextAction => {
     if (!isLoginVerify) {
-      return router.push('/login')
+      return router.replace('/login')
     }
     nextAction()
   }
