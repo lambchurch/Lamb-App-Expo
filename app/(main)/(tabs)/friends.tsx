@@ -90,10 +90,22 @@ export default function FriendsScreen() {
   // 处理数据生成索引和表头
   const { flatListData, stickyHeaderIndices, groupIndexMap } = useMemo(() => {
     const flatData: any[] = []
-    const headerIndices: number[] = [0]
-    const indexMap: { [key: string]: number } = {} // 记录每个分组的起始索引
-    let currentIndex = groupsList.length
-    // groupedFriends.push()
+    const headerIndices: number[] = []
+    const indexMap: { [key: string]: number } = {}
+    let currentIndex = 0
+
+    // 先处理群组数据
+    if (groupsList.length > 0) {
+      groupsList.forEach((group, index) => {
+        if (group.type === 'header') {
+          headerIndices.push(currentIndex)
+        }
+        flatData.push(group)
+        currentIndex++
+      })
+    }
+
+    // 再处理好友数据
     groupedFriends.forEach(group => {
       // 添加分组标题（记录索引位置）
       indexMap[group.title] = currentIndex
@@ -115,10 +127,13 @@ export default function FriendsScreen() {
       })
     })
 
+    // 确保索引数组按升序排列
+    const sortedHeaderIndices = [...headerIndices].sort((a, b) => a - b)
+
     return {
       flatListData: flatData,
-      stickyHeaderIndices: headerIndices,
-      groupIndexMap: indexMap, // 返回分组索引映射
+      stickyHeaderIndices: sortedHeaderIndices,
+      groupIndexMap: indexMap,
     }
   }, [groupedFriends, groupsList])
   const scrollToGroup = (letter: string) => {
@@ -187,7 +202,7 @@ export default function FriendsScreen() {
       </View>
       <View style={{ flex: 1 }}>
         <FlashList
-          data={[...groupsList, ...flatListData]}
+          data={flatListData}
           ref={flashListRef}
           renderItem={({ item, index }) => {
             if (item.type === 'header') {

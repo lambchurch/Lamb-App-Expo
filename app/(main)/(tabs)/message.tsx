@@ -52,7 +52,9 @@ export default function StartScreen() {
     {
       icon: scan,
       text: '扫一扫',
-      onPress: () => {},
+      onPress: () => {
+        router.push('/scanner')
+      },
     },
     {
       icon: exportPng,
