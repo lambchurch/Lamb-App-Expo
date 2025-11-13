@@ -9,7 +9,14 @@ export const friendsApiSlice = apiSlice.injectEndpoints({
       }),
       providesTags: ['Friends'],
     }),
+    getAddFriendsList: builder.query({
+      query: ({ page }) => ({
+        url: `/api/im/member/contacts/requests/${page}`,
+        method: 'GET',
+      }),
+      providesTags: ['AddFriends'],
+    }),
   }),
 })
 
-export const { useGetFriendsListQuery } = friendsApiSlice
+export const { useGetFriendsListQuery, useGetAddFriendsListQuery } = friendsApiSlice

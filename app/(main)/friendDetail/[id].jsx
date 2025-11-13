@@ -65,7 +65,7 @@ export default function FriendDetail() {
             style={{ width: 80, height: 80 }}
             className="inline-block  mb-4"
           />
-          <Text className="text-lg font-bold text-xl ">特仑苏之名</Text>
+          <Text className="font-bold text-xl ">特仑苏之名</Text>
           <View className="flex flex-row justify-center items-center space-x-2 mt-1">
             {!isShowRemark && (
               <Text className="text-xs text-[#6f747e] ">{remark ? remark : '备注名字'}</Text>

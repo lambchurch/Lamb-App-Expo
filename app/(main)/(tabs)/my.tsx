@@ -76,11 +76,11 @@ export default function StartScreen() {
           ...screenOptionsHasTitle,
           title: '我的',
           headerTitle: () => null,
-          headerLeft: () => (
+          headerRight: () => (
             <TouchableOpacity
-              className="ml-4"
+              className="mr-4"
               onPress={() => {
-                // router.push('/my/setting')
+                router.push('/qrPage')
               }}
             >
               <Image

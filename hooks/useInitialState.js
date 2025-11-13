@@ -18,6 +18,8 @@ export default function useInitialState() {
     setTimeout(() => {
       if (isVerify) {
         router.replace('(main)/(tabs)/message')
+        //  router.replace('(main)/(tabs)/friends')
+        // router.push(`/addFriendDetail/1`)
       } else {
         mustAuthAction()
       }

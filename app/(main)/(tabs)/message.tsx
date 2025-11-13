@@ -317,7 +317,7 @@ const MessageItem = ({
     >
       <TouchableOpacity className="flex flex-row px-4 items-center bg-white" onPress={() => {}}>
         <Image
-          className="rounded-sm my-2 "
+          className="rounded-lg my-2 "
           style={{ width: 44, height: 44 }}
           source={data.avatar ? { uri: data.avatar } : require('@/assets/images/friends.png')}
         />

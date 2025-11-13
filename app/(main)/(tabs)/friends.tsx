@@ -170,6 +170,9 @@ export default function FriendsScreen() {
   const goToGroupDetails = (index: number) => {
     router.push(`/groupDetail/${index}`)
   }
+  const goToAddFriends = () => {
+    router.push(`/addFriendDetail`)
+  }
   return (
     <>
       <Stack.Screen
@@ -184,22 +187,24 @@ export default function FriendsScreen() {
         </View>
         <Icons.Feather name="user-plus" size={28} className="icon text-[#1677FF] ml-2" />
       </View>
-      <View className="flex flex-row px-4 py-2 pt-4  bg-white items-center justify-between">
-        <View className="flex-row items-center">
-          <Image
-            className="rounded-sm"
-            style={{ width: 36, height: 36 }}
-            source={require('@/assets/images/friends.png')}
-          />
-          <Text className="ml-4">新的朋友</Text>
+      <TouchableOpacity onPress={() => goToAddFriends()}>
+        <View className="flex flex-row px-4 py-2 pt-4  bg-white items-center justify-between">
+          <View className="flex-row items-center">
+            <Image
+              className="rounded-lg"
+              style={{ width: 36, height: 36 }}
+              source={require('@/assets/images/friends.png')}
+            />
+            <Text className="ml-4">新的朋友</Text>
+          </View>
+          <View
+            className="rounded-full bg-[#1677FF] items-center justify-center"
+            style={{ width: 18, height: 18 }}
+          >
+            <Text className="text-white">1</Text>
+          </View>
         </View>
-        <View
-          className="rounded-full bg-[#1677FF] items-center justify-center"
-          style={{ width: 18, height: 18 }}
-        >
-          <Text className="text-white">1</Text>
-        </View>
-      </View>
+      </TouchableOpacity>
       <View style={{ flex: 1 }}>
         <FlashList
           data={flatListData}
@@ -219,7 +224,7 @@ export default function FriendsScreen() {
                   onPress={() => goToFriendsDetails(item.data.contactee.id)}
                 >
                   <Image
-                    className="rounded-sm my-2"
+                    className="rounded-lg my-2"
                     style={{ width: 36, height: 36 }}
                     source={
                       item.data.avatar
@@ -244,7 +249,7 @@ export default function FriendsScreen() {
                   onPress={() => goToGroupDetails(item.data.id)}
                 >
                   <Image
-                    className="rounded-sm my-2"
+                    className="rounded-lg my-2"
                     style={{ width: 36, height: 36 }}
                     source={
                       item.data.avatar

@@ -80,7 +80,7 @@ export default function SerachScreen() {
                   onPress={() => goTodetails(item.contactee.id)}
                 >
                   <Image
-                    className="rounded-sm my-2"
+                    className="rounded-lg my-2"
                     style={{ width: 36, height: 36 }}
                     source={
                       item?.avatar
