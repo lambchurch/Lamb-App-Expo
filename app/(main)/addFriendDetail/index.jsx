@@ -11,9 +11,10 @@ export default function AddFriendsList() {
   const router = useRouter()
   const flashListRef = useRef(null)
   const isVerify = useVerify()
-  //   const { data: addfriendData, isLoading: isFriendloading } = useGetAddFriendsListQuery({page:1}, {
-  //     skip: !isVerify, //没有验证则不发送请求
-  //   })
+    const { data: addfriendData1, isLoading: isFriendloading } = useGetAddFriendsListQuery({page:1}, {
+      skip: !isVerify, //没有验证则不发送请求
+    })
+    console.log('addfriendData1', addfriendData1)
   //  kContactsRequestRejected = -2
   //  kContactsRequestPending  = 0
   //  kContactsRequestAccepted = 1

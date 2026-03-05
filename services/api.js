@@ -68,7 +68,16 @@ const apiSlice = createApi({
   reducerPath: 'api',
   keepUnusedDataFor: 30,
   baseQuery: baseQueryWithInterceptor,
-  tagTypes: ['User', 'Explore', 'Friends', 'Message', 'My', 'Group', 'AddFriends'],
+  tagTypes: [
+    'User',
+    'Explore',
+    'Friends',
+    'Message',
+    'My',
+    'Group',
+    'AddFriends',
+    'FriendsListSearch',
+  ],
   endpoints: builder => ({}),
 })
 

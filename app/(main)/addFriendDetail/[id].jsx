@@ -1,5 +1,3 @@
-import { FlashList } from '@shopify/flash-list'
-import { LinearGradient } from 'expo-linear-gradient'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import {
@@ -49,18 +47,22 @@ export default function addFriendDetail() {
         <ScrollView className="bg-[#F3F3F3] mx-10 h-40 rounded-xl p-3">
           <Text className="text-sm  ">你好，我是不素之霸，快加我好友</Text>
         </ScrollView>
-      <View className="bg-white h-2/6 px-10 pt-10">
-        <LoginBtn
-          onPress={() => {}}
-          className="mt-2 bg-[#1677FF] rounded-xl"
-          textClassName="text-white"
-        >
-          同意
-        </LoginBtn>
-        <LoginBtn onPress={() => {}} className="mt-5 bg-transparent" textClassName="text-[#FF3030]">
-          拒绝
-        </LoginBtn>
-      </View>
+        <View className="bg-white h-2/6 px-10 pt-10">
+          <LoginBtn
+            onPress={() => {}}
+            className="mt-2 bg-[#1677FF] rounded-xl"
+            textClassName="text-white"
+          >
+            同意
+          </LoginBtn>
+          <LoginBtn
+            onPress={() => {}}
+            className="mt-5 bg-transparent"
+            textClassName="text-[#FF3030]"
+          >
+            拒绝
+          </LoginBtn>
+        </View>
       </ScrollView>
 
       {/* <ShowWrapper

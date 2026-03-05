@@ -6,7 +6,7 @@ import { Image, TouchableOpacity, View, Text, SectionList } from 'react-native'
 import { LoginBtn, ShowWrapper, Search } from '@/components'
 import Icons from '@/components/common/Icons'
 import { useVerify, useAppDispatch } from '@/hooks'
-import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
+import { useGetAddFriendsListQuery, useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
 import { screenOptionsHasTitle, getFirstLetter } from '@/utils'
 
 export default function FriendsScreen() {
@@ -27,6 +27,14 @@ export default function FriendsScreen() {
   } = useGetGroupListQuery(undefined, {
     skip: !isVerify, //没有验证则不发送请求
   })
+  //統計待處理的個數
+  const { data: addfriendData, isLoading: isAddFriendloading } = useGetAddFriendsListQuery(
+    { page: 1 },
+    {
+      skip: !isVerify,
+    }
+  )
+  console.log('addfriendData', addfriendData)
 
   const groupsList = useMemo(() => {
     if (!groupData?.data || !Array.isArray(groupData.data)) {
@@ -173,6 +181,9 @@ export default function FriendsScreen() {
   const goToAddFriends = () => {
     router.push(`/addFriendDetail`)
   }
+  const goToAddFriendSearch = () => {
+    router.push(`/addFriendSearch`)
+  }
   return (
     <>
       <Stack.Screen
@@ -185,7 +196,9 @@ export default function FriendsScreen() {
         <View className="w-11/12">
           <Search className="flex-1" onPress={() => router.push('/search')} />
         </View>
-        <Icons.Feather name="user-plus" size={28} className="icon text-[#1677FF] ml-2" />
+        <TouchableOpacity onPress={() => goToAddFriendSearch()}>
+          <Icons.Feather name="user-plus" size={28} className="icon text-[#1677FF] ml-2" />
+        </TouchableOpacity>
       </View>
       <TouchableOpacity onPress={() => goToAddFriends()}>
         <View className="flex flex-row px-4 py-2 pt-4  bg-white items-center justify-between">
