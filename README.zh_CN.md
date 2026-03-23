@@ -126,7 +126,7 @@
 
 4. 查看`.env.example`内容，创建新的`.env`的文件，在项目根目录，定义所需的环境变量。
    ```
-   EXPO_PUBLIC_BASE_URL=https://c-shopping-three.vercel.app
+   EXPO_PUBLIC_BASE_URL=‘’
    ```
 5. 启动：
 

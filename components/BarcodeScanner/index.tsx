@@ -10,6 +10,7 @@ import {
   Image,
   Animated,
   ImageBackground,
+  Alert,
 } from 'react-native'
 
 import { Button } from '@/components'
@@ -92,7 +93,7 @@ const BarcodeScanner = ({ onBarCodeScanned, scanning = true }) => {
     const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync()
 
     if (permissionResult.granted === false) {
-      alert('需要相册权限才能选择图片')
+      Alert.alert('需要相册权限才能选择图片')
       return
     }
 
@@ -123,11 +124,11 @@ const BarcodeScanner = ({ onBarCodeScanned, scanning = true }) => {
             })
           }
         } else {
-          alert('未找到二维码')
+          Alert.alert('未找到二维码')
         }
       } catch (error) {
         console.error('Error scanning barcode from image:', error)
-        alert('扫描失败')
+        Alert.alert('扫描失败')
       }
     }
   }

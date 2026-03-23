@@ -1,8 +1,9 @@
 import { yupResolver } from '@hookform/resolvers/yup'
 import { Link, Stack, useRouter } from 'expo-router'
+import md5 from 'md5'
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
-import { Text, View, Image } from 'react-native'
+import { Text, View, Image, ScrollView } from 'react-native'
 
 import {
   LoginBtn,
@@ -35,25 +36,35 @@ export default function RegisterScreen() {
     control,
   } = useForm({
     resolver: yupResolver(registerSchema),
-    defaultValues: { name: '', email: '', password: '', confirmPassword: '' },
+    defaultValues: {
+      userName: 'test2',
+      cellPhone: '18878671234',
+      vcode: '847694',
+      pwd: '123456',
+      email: 'e.udyvneq@cunzqpqd.mp',
+      confirmPassword: '123456',
+    },
   })
 
   //? Focus On Mount
   useEffect(() => {
-    setFocus('name')
+    setFocus('userName')
   }, [])
 
   //? Handlers
-  const onSubmit = ({ name, email, password }) => {
-    if (name && email && password) {
+  const onSubmit = ({ userName, email, pwd, vcode, cellPhone }) => {
+    if (userName && email && pwd) {
+      const encryptedPassword = md5(pwd)
+      console.log('Register', { userName, email, pwd: encryptedPassword, cellPhone, vcode })
       createUser({
-        body: { name, email, password },
+        body: { userName, email, pwd: encryptedPassword, cellPhone, vcode },
       })
     }
   }
 
   const onSuccess = () => {
-    dispatch(userLogin(data.data.token))
+    // dispatch(userLogin(data.data.token))
+    console.log('Register Success')
     router.back()
   }
 
@@ -74,35 +85,47 @@ export default function RegisterScreen() {
           onSuccess={onSuccess}
         />
       )}
-      <View className="h-[100%]  bg-white pt-5">
-        <View className="w-[100vw] px-8  space-y-11">
-          {/* <Logo className="mx-auto w-40 h-16" /> */}
+      <ScrollView className="h-[100%]  bg-white pt-5 pb-10">
+        <View className="w-[100vw] px-8  space-y-5">
           <Text className="text-3xl text-center font-semibold">账号注册</Text>
           <View className="space-y-2 -mb-10">
+            <TextField
+              errors={formErrors.userName}
+              placeholder="请输入用户名"
+              name="userName"
+              control={control}
+            />
             <PhoneInputField
-              errors={formErrors.mobile}
+              errors={formErrors.cellPhone}
               placeholder="请输入手机号码"
-              name="mobile"
+              name="cellPhone"
               control={control}
             />
             <TextField
-              errors={formErrors.username}
+              errors={formErrors.email}
+              placeholder="请输入邮箱"
+              name="email"
+              control={control}
+            />
+            <TextField
+              errors={formErrors.vcode}
               placeholder="请输入验证码"
-              name="username"
+              name="vcode"
               control={control}
             />
+
             <TextField
-              errors={formErrors.password}
+              errors={formErrors.pwd}
               secureTextEntry
               placeholder="请输入密码"
-              name="password"
+              name="pwd"
               control={control}
             />
             <TextField
               errors={formErrors.confirmPassword}
               secureTextEntry
               placeholder="再次确认密码"
-              name="password"
+              name="confirmPassword"
               control={control}
             />
             <LoginBtn isLoading={isLoading} onPress={handleSubmit(onSubmit)}>
@@ -125,13 +148,13 @@ export default function RegisterScreen() {
               </Text>
             </View>
           </View>
-          <View className="w-full  flex justify-center items-center">
+          <View className="w-full  flex justify-center items-center mb-5 h-14">
             <Link replace href="/login" className="text-[#1677FF] text-lg">
               已有账号
             </Link>
           </View>
         </View>
-      </View>
+      </ScrollView>
     </>
   )
 }

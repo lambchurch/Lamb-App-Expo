@@ -47,7 +47,9 @@ export default function StartScreen() {
     {
       icon: ionPeople,
       text: '添加好友',
-      onPress: () => {},
+      onPress: () => {
+        router.push(`/addFriendSearch`)
+      },
     },
     {
       icon: scan,

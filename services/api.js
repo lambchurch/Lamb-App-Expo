@@ -54,6 +54,17 @@ const baseQueryWithInterceptor = retry(
           if (currentRouteName !== 'message' && currentRouteName !== 'login') {
             router.replace('/login')
           }
+        } else {
+          return {
+            ...result,
+            error: {
+              status: 'BUSINESS_ERROR',
+              data: {
+                code: data?.code,
+                msg: data?.msg || '请求失败',
+              },
+            },
+          }
         }
       }
     }

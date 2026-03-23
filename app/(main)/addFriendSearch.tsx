@@ -16,42 +16,36 @@ export default function SerachScreen() {
   const router = useRouter()
 
   const debouncedSearch = useDebounce(search, 1200)
-  // const { data, isLoading, error, isError, isSuccess } = useGetFriendsSearchListQuery(
-  //   { keyword: debouncedSearch },
-  //   {
-  //     skip: !debouncedSearch || search !== debouncedSearch, //没有验证则不发送请求
-
-  //   }
-  // )
-  const data = {
-    data: [
-      {
-        id: 2,
-        contactee: {
-          id: 1,
-          displayName: '张三',
-          nickname: '张三',
-          avatar: 'https://picsum.photos/200/300',
-        },
-      },
-    ],
-  }
-  const filteredFriends = useMemo(
-    () => {
-      // if (!data?.data || !Array.isArray(data.data) || !debouncedSearch) {
-      //   return []
-      // }
-      const data2 = data.data.filter(friend => {
-        const searchLower = debouncedSearch.toLowerCase()
-        const name = (friend.contactee.displayName || friend.contactee.nickname || '').toLowerCase()
-        return name.includes(searchLower)
-      })
-      return data2
-    },
-    [
-      // data, debouncedSearch
-    ]
+  const { data, isLoading, error, isError, isSuccess } = useGetFriendsSearchListQuery(
+    { keyword: debouncedSearch },
+    {
+      skip: !debouncedSearch || search !== debouncedSearch, //没有验证则不发送请求
+    }
   )
+  // const data = {
+  //   data: [
+  //     {
+  //       id: 2,
+  //       contactee: {
+  //         id: 1,
+  //         displayName: '张三',
+  //         nickname: '张三',
+  //         avatar: 'https://picsum.photos/200/300',
+  //       },
+  //     },
+  //   ],
+  // }
+  const filteredFriends = useMemo(() => {
+    if (!data?.data || !Array.isArray(data.data) || !debouncedSearch) {
+      return []
+    }
+    const data2 = data.data.filter(friend => {
+      const searchLower = debouncedSearch.toLowerCase()
+      const name = (friend.contactee.displayName || friend.contactee.nickname || '').toLowerCase()
+      return name.includes(searchLower)
+    })
+    return data2
+  }, [data, debouncedSearch])
 
   //? Handlers
   const handleChange = value => {

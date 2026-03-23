@@ -8,12 +8,15 @@ export const logInSchema = Yup.object().shape({
 })
 
 export const registerSchema = Yup.object().shape({
-  name: Yup.string().required('请输入账户名称').min(3, '账户名称最小三位'),
+  userName: Yup.string().required('请输入账户名称').min(3, '账户名称最小三位'),
   email: Yup.string().required('账户邮箱必填').email('请输入正确邮箱'),
-  password: Yup.string().required('请输入登录密码').min(6, '密码长度最小6位'),
+  vcode: Yup.string().required('请输入验证码'),
+  cellPhone: Yup.string().required('请输入手机号'),
+  pwd: Yup.string().required('请输入登录密码').min(6, '密码长度最小6位'),
   confirmPassword: Yup.string()
     .required('请再次输入确认密码')
-    .oneOf([Yup.ref('password'), null], '确认密码有误'),
+    .oneOf([Yup.ref('pwd'), null], '确认密码有误'),
+  isAgree: Yup.boolean().oneOf([true], '必须同意用户协议和隐私政策'),
 })
 
 export const categorySchema = Yup.object().shape({

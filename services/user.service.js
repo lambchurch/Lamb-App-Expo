@@ -20,11 +20,13 @@ export const userApiSlice = apiSlice.injectEndpoints({
 
     createUser: builder.mutation({
       query: ({ body }) => ({
-        url: '/api/auth/register',
+        url: '/api/open/member/signup',
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['User', 'Explore', 'Friends', 'Message', 'My'],
+      validateStatus: (response, body) => {
+        return body?.code === 20000
+      },
     }),
     getUsers: builder.query({
       query: ({ page }) => ({
@@ -45,11 +47,11 @@ export const userApiSlice = apiSlice.injectEndpoints({
 
     editUser: builder.mutation({
       query: ({ body }) => ({
-        url: '/api/user',
-        method: 'PATCH',
+        url: '/api/member/basic',
+        method: 'POST',
         body,
       }),
-      invalidatesTags: (result, err, arg) => [{ type: 'User', id: arg.body._id }],
+      invalidatesTags: ['User'],
     }),
 
     deleteUser: builder.mutation({

@@ -1,20 +1,23 @@
 import { FlashList } from '@shopify/flash-list'
-import { useVerify, useAppDispatch } from '@/hooks'
+import dayjs from 'dayjs'
 import { Stack, useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Image, TouchableOpacity, View, Text, SectionList } from 'react-native'
-import { screenOptionsHasTitleBack, getFirstLetter } from '@/utils'
+
+import { useVerify, useAppDispatch } from '@/hooks'
 import { useGetAddFriendsListQuery } from '@/services'
-import dayjs from 'dayjs'
+import { screenOptionsHasTitleBack, getFirstLetter } from '@/utils'
 
 export default function AddFriendsList() {
   const router = useRouter()
   const flashListRef = useRef(null)
   const isVerify = useVerify()
-    const { data: addfriendData1, isLoading: isFriendloading } = useGetAddFriendsListQuery({page:1}, {
+  const { data: addfriendData1, isLoading: isFriendloading } = useGetAddFriendsListQuery(
+    { page: 1 },
+    {
       skip: !isVerify, //没有验证则不发送请求
-    })
-    console.log('addfriendData1', addfriendData1)
+    }
+  )
   //  kContactsRequestRejected = -2
   //  kContactsRequestPending  = 0
   //  kContactsRequestAccepted = 1
@@ -147,14 +150,14 @@ export default function AddFriendsList() {
     0: '待处理',
     1: '已同意',
   }
-  const goToAddFriendsDetails = (item) => {
-    if(item.status === 1){
-        router.push(`/friendDetail/${item.id}`)
-    } else if(item.status === 0){
-        router.push(`/addFriendDetail/${item.id}`)
-    } else if(item.status === -2){
-        //需要到用户信息页面 待添加
-        router.push(`/friendDetail/${item.id}`)
+  const goToAddFriendsDetails = item => {
+    if (item.status === 1) {
+      router.push(`/friendDetail/${item.id}`)
+    } else if (item.status === 0) {
+      router.push(`/addFriendDetail/${item.id}`)
+    } else if (item.status === -2) {
+      //需要到用户信息页面 待添加
+      router.push(`/friendDetail/${item.id}`)
     }
   }
 
@@ -166,14 +169,18 @@ export default function AddFriendsList() {
           title: '新的好友',
           headerRight: () => (
             <View className="flex flex-row items-center">
-              <TouchableOpacity onPress={() => {}}>
+              <TouchableOpacity
+                onPress={() => {
+                  router.push(`/addFriendSearch`)
+                }}
+              >
                 <Text className="text-[#000]">添加好友</Text>
               </TouchableOpacity>
             </View>
           ),
         }}
       />
-      <View style={{ flex: 1,paddingTop:10}} className="bg-white">
+      <View style={{ flex: 1, paddingTop: 10 }} className="bg-white">
         <FlashList
           data={flatListData}
           ref={flashListRef}

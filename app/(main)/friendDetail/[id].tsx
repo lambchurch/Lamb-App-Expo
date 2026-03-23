@@ -31,7 +31,10 @@ export default function FriendDetail() {
   // 计算每个盒子的尺寸（考虑间距）
   const ITEM_MARGIN = 4
   const ITEM_SIZE = (screenWidth - ITEM_MARGIN * 4) / 3 // (屏幕宽度 - 总间距) / 3
-
+  const startChart = () => {
+    console.log(111)
+    router.push(`/chats/friends/${id}`)
+  }
   return (
     <>
       <Stack.Screen
@@ -176,7 +179,9 @@ export default function FriendDetail() {
       />
       <View className="px-5 absolute bottom-10 w-full">
         <LoginBtn
-          onPress={() => {}}
+          onPress={() => {
+            startChart()
+          }}
           className="mt-5 bg-[#1677FF] rounded-xl"
           textClassName="text-white"
         >
