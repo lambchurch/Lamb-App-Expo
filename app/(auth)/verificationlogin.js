@@ -8,7 +8,6 @@ import {
   LoginBtn,
   Button,
   HandleResponse,
-  Logo,
   TextField,
   PhoneInputField,
   CheckBoxField,

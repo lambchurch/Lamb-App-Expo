@@ -9,7 +9,6 @@ import {
   LoginBtn,
   Button,
   HandleResponse,
-  Logo,
   TextField,
   PhoneInputField,
   CheckBoxField,
@@ -18,13 +17,12 @@ import {
 import { useAppDispatch } from '@/hooks'
 import { useLoginMutation } from '@/services'
 import { userLogin } from '@/store'
-import { logInSchema, screenDefaultOptions } from '@/utils'
+import { logInSchema, screenDefaultOptions, screenOptionsNoTitle } from '@/utils'
 
 export default function LoginScreen() {
   //? Assets
   const dispatch = useAppDispatch()
   const router = useRouter()
-
   //? Login User
   const [login, { data, isSuccess, isError, isLoading, error }] = useLoginMutation()
 
@@ -60,12 +58,13 @@ export default function LoginScreen() {
       router.replace('/message')
     }
   }
+  const screenOptions = router.canGoBack() ? screenDefaultOptions : screenOptionsNoTitle
 
   return (
     <>
       <Stack.Screen
         options={{
-          ...screenDefaultOptions,
+          ...screenOptions,
         }}
       />
       {/*  Handle Login Response */}

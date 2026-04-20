@@ -1,7 +1,6 @@
 //* OTHER COMPONENTS
 export { default as Search } from './Search'
 export { default as Categories } from './Categories'
-export { default as FeedHeader } from './FeedHeader'
 export { default as Logout } from './Logout'
 export { default as Sort } from './Sort'
 export { default as FreeShipping } from './FreeShipping'

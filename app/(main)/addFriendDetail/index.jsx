@@ -4,74 +4,50 @@ import { Stack, useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Image, TouchableOpacity, View, Text, SectionList } from 'react-native'
 
-import { useVerify, useAppDispatch } from '@/hooks'
-import { useGetAddFriendsListQuery } from '@/services'
+import { useAddFriendsInfo } from '@/hooks'
 import { screenOptionsHasTitleBack, getFirstLetter } from '@/utils'
 
 export default function AddFriendsList() {
   const router = useRouter()
   const flashListRef = useRef(null)
-  const isVerify = useVerify()
-  const { data: addfriendData1, isLoading: isFriendloading } = useGetAddFriendsListQuery(
-    { page: 1 },
-    {
-      skip: !isVerify, //没有验证则不发送请求
-    }
-  )
+  const { addFriendsList: addfriendData, isLoading } = useAddFriendsInfo()
+  console.log('addfriendData1', addfriendData)
   //  kContactsRequestRejected = -2
   //  kContactsRequestPending  = 0
   //  kContactsRequestAccepted = 1
 
-  const addfriendData = {
-    items: [
-      {
-        id: 1,
-        createdAt: dayjs(),
-        status: -2,
-        contactee: {
-          id: 1,
-          displayName: '张三',
-          avatar: 'https://picsum.photos/200/300',
-        },
-      },
-      {
-        id: 2,
-        createdAt: '2025-11-13 09:09:09',
-        status: 0,
-        contactee: {
-          id: 2,
-          displayName: '王五',
-          avatar: 'https://picsum.photos/200/300',
-        },
-      },
-      {
-        id: 3,
-        createdAt: '2025-11-10 09:09:09',
-        status: 1,
-        contactee: {
-          id: 3,
-          displayName: '李四',
-          avatar: 'https://picsum.photos/200/300',
-        },
-      },
-      {
-        id: 4,
-        createdAt: '2025-11-08 09:09:09',
-        status: 1,
-        contactee: {
-          id: 4,
-          displayName: '赵六',
-        },
-      },
-    ],
-  }
+  // const addfriendData = {
+  //   data: {
+  //     items: [
+  //       {
+  //         id: 1,
+  //         createdAt: '2026-03-31T22:55:09.701+08:00',
+  //         updatedAt: '2026-03-31T22:55:09.701+08:00',
+  //         ownerId: 340,
+  //         receiverId: 1,
+  //         message: '你好加我好友',
+  //         status: 0,
+  //         sender: {
+  //           id: 340,
+  //           displayName: '测试5',
+  //           avatar:
+  //             'http://oss.dev.psyche2024.com/ark-pub/member/7235e04a-bfa6-4315-9a1f-b44903626c24.JPG',
+  //           gender: '',
+  //           desc: '',
+  //           level: 0,
+  //         },
+  //         receiver: null,
+  //       },
+  //     ],
+  //   },
+  // }
   const groupedAddFriends = useMemo(() => {
-    if (!addfriendData?.items || !Array.isArray(addfriendData.items)) {
+    if (!addfriendData?.data?.items || !Array.isArray(addfriendData.data.items)) {
       return []
     }
 
     // 按时间倒序排序（最新的在前面）
-    const sortedData = [...addfriendData.items].sort((a, b) => {
+    const sortedData = [...addfriendData.data.items].sort((a, b) => {
       return dayjs(b.createdAt).valueOf() - dayjs(a.createdAt).valueOf()
     })
 
@@ -154,7 +130,14 @@ export default function AddFriendsList() {
     if (item.status === 1) {
       router.push(`/friendDetail/${item.id}`)
     } else if (item.status === 0) {
-      router.push(`/addFriendDetail/${item.id}`)
+      router.push({
+        pathname: `/addFriendDetail/${item.id}`,
+        params: {
+          displayName: item.sender.displayName,
+          avatar: item.sender.avatar,
+          remark: item.message,
+        },
+      })
     } else if (item.status === -2) {
       //需要到用户信息页面 待添加
       router.push(`/friendDetail/${item.id}`)
@@ -202,15 +185,13 @@ export default function AddFriendsList() {
                     className="rounded-lg my-2"
                     style={{ width: 36, height: 36 }}
                     source={
-                      item.data.contactee.avatar
-                        ? { uri: item.data.contactee.avatar }
+                      item.data.sender.avatar
+                        ? { uri: item.data.sender.avatar }
                         : require('@/assets/images/friends.png')
                     }
                   />
                   <View className="flex-1 h-14 flex-row items-center ml-4 border-b border-[#000]/5 justify-between">
-                    <Text className="text-base">
-                      {item.data.contactee.displayName || '未知好友'}
-                    </Text>
+                    <Text className="text-base">{item.data.sender.displayName || '未知好友'}</Text>
                     <Text className="text-xs text-[#737373]">
                       {statusConstant[item.data.status]}
                     </Text>

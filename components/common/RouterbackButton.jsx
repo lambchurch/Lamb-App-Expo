@@ -8,7 +8,10 @@ export default function RouterbackButton(props) {
   const router = useRouter()
   if (router.canGoBack()) {
     return (
-      <TouchableOpacity onPress={() => router.back()} className="h-5 w-10">
+      <TouchableOpacity
+        onPress={() => router.back()}
+        className="h-5 w-10 items-center justify-center"
+      >
         {isText ? (
           <Text style={{ fontSize: 20, color: '#000' }}>返回</Text>
         ) : (

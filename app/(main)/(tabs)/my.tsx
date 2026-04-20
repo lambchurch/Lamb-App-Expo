@@ -161,7 +161,7 @@ export default function StartScreen() {
 
         // TODO: 更新用户头像到服务器
         await editUser({
-          body: { avatar: fileUrl.url, displayName: remark },
+          body: { avatar: fileUrl.url, displayName: remark || userInfo.displayName },
         })
         setShowAvatarModal(false)
       }
@@ -196,7 +196,7 @@ export default function StartScreen() {
               source={
                 userInfo?.avatar
                   ? {
-                      uri: process.env.EXPO_PUBLIC_BASE_URL + userInfo.avatar,
+                      uri: userInfo.avatar,
                     }
                   : require('@/assets/images/user.png')
               }

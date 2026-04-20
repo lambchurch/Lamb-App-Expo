@@ -10,7 +10,7 @@ export default function EmptySearchList() {
         <View className="flex items-center gap-x-2">
           <Text>没有找到结果</Text>
         </View>
-        <Text className="text-gray-500">使用更多可变单词或检查输入属性 </Text>
+        {/* <Text className="text-gra-500">使用更多可变单词或检查输入属性 </Text> */}
       </View>
     </View>
   )

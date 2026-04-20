@@ -9,11 +9,9 @@ import {
   LoginBtn,
   Button,
   HandleResponse,
-  Logo,
   TextField,
   PhoneInputField,
   CheckBoxField,
-  RouterbackButton,
 } from '@/components'
 import { useAppDispatch } from '@/hooks'
 import { useCreateUserMutation } from '@/services'
@@ -53,13 +51,14 @@ export default function RegisterScreen() {
 
   //? Handlers
   const onSubmit = ({ userName, email, pwd, vcode, cellPhone }) => {
-    if (userName && email && pwd) {
-      const encryptedPassword = md5(pwd)
-      console.log('Register', { userName, email, pwd: encryptedPassword, cellPhone, vcode })
-      createUser({
-        body: { userName, email, pwd: encryptedPassword, cellPhone, vcode },
-      })
-    }
+    // if (userName && email && pwd) {
+    //   const encryptedPassword = md5(pwd)
+    //   console.log('Register', { userName, email, pwd: encryptedPassword, cellPhone, vcode })
+    //   createUser({
+    //     body: { userName, email, pwd: encryptedPassword, cellPhone, vcode },
+    //   })
+    // }
+    router.push('/invitationCode')
   }
 
   const onSuccess = () => {

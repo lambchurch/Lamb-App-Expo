@@ -22,7 +22,7 @@ export default function FriendDetail() {
   const [remark, setRemark] = useState('')
   const [isNotice, setIsNotice] = useState(true)
   const [videoList, setVideoList] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}])
-  const { id } = useLocalSearchParams()
+  const { id, displayName, avatar, remark: dec } = useLocalSearchParams()
   console.log('id', id)
   const remarkChange = () => {
     setIsShowRemark(!isShowRemark)
@@ -34,6 +34,16 @@ export default function FriendDetail() {
   const startChart = () => {
     console.log(111)
     router.push(`/chats/friends/${id}`)
+  }
+  const goToFriendSetting = () => {
+    router.push({
+      pathname: `/friendDetail/friendSettings/${id}`,
+      params: {
+        displayName,
+        avatar,
+        remark: dec,
+      },
+    })
   }
   return (
     <>
@@ -50,7 +60,11 @@ export default function FriendDetail() {
                   source={require('@/assets/icons/sc.png')}
                 />
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => {}}>
+              <TouchableOpacity
+                onPress={() => {
+                  goToFriendSetting()
+                }}
+              >
                 <Image
                   className=""
                   style={{ width: 24, height: 24 }}
@@ -64,11 +78,17 @@ export default function FriendDetail() {
       <ScrollView className="bg-[#fafbfc]">
         <View className="flex justify-center items-center bg-white py-4">
           <Image
-            source={require('@/assets/images/friends.png')} // 静态资源路径
-            style={{ width: 80, height: 80 }}
+            source={
+              avatar
+                ? {
+                    uri: avatar,
+                  }
+                : require('@/assets/images/user.png')
+            }
+            style={{ width: 80, height: 80, borderRadius: 20 }}
             className="inline-block  mb-4"
           />
-          <Text className="font-bold text-xl ">特仑苏之名</Text>
+          <Text className="font-bold text-xl ">{displayName}</Text>
           <View className="flex flex-row justify-center items-center space-x-2 mt-1">
             {!isShowRemark && (
               <Text className="text-xs text-[#6f747e] ">{remark ? remark : '备注名字'}</Text>
@@ -139,7 +159,7 @@ export default function FriendDetail() {
                   style={{ width: 24, height: 24, tintColor: '#1677FF', marginBottom: 5 }}
                   source={require('@/assets/icons/bell_open.png')}
                 />
-                <Text className="text-xs text-[#1677FF]">关闭通知</Text>
+                <Text className="text-xs text-[#1677FF]">开启通知</Text>
               </View>
             </TouchableOpacity>
           )}

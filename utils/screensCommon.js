@@ -6,6 +6,12 @@ export const screenDefaultOptions = {
   headerShadowVisible: false,
   headerLeft: () => <RouterbackButton />,
 }
+export const screenOptionsNoTitle = {
+  title: '',
+  headerBackVisible: false,
+  headerTintColor: '#000',
+  headerShadowVisible: false,
+}
 export const screenOptionsHasTitle = {
   headerTintColor: '#000',
   headerBackVisible: false,

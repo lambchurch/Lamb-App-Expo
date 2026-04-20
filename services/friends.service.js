@@ -23,6 +23,23 @@ export const friendsApiSlice = apiSlice.injectEndpoints({
       }),
       providesTags: ['FriendsListSearch'],
     }),
+    getALlFriendsListByorg: builder.query({
+      query: ({ orgId, q }) => ({
+        url: `/api/im/member/orgs/search-members/${orgId}`,
+        method: 'GET',
+        params: {
+          q,
+        },
+      }),
+    }),
+    processFriendsRequest: builder.mutation({
+      query: ({ body }) => ({
+        url: '/api/im/member/contacts/process-request',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['AddFriends'],
+    }),
     postNewFriendsRequest: builder.mutation({
       query: ({ body }) => ({
         url: '/api/im/member/contacts/new-request',
@@ -31,6 +48,14 @@ export const friendsApiSlice = apiSlice.injectEndpoints({
       }),
       invalidatesTags: [],
     }),
+    blockFriend: builder.mutation({
+      query: ({ body }) => ({
+        url: '/api/im/member/contacts/block',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Friends'],
+    }),
   }),
 })
 
@@ -38,5 +63,8 @@ export const {
   useGetFriendsListQuery,
   useGetAddFriendsListQuery,
   useGetFriendsSearchListQuery,
+  useGetALlFriendsListByorgQuery,
   usePostNewFriendsRequestMutation,
+  useProcessFriendsRequestMutation,
+  useBlockFriendMutation,
 } = friendsApiSlice

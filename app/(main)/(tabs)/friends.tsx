@@ -5,7 +5,7 @@ import { Image, TouchableOpacity, View, Text, SectionList } from 'react-native'
 
 import { LoginBtn, ShowWrapper, Search } from '@/components'
 import Icons from '@/components/common/Icons'
-import { useVerify, useAppDispatch } from '@/hooks'
+import { useVerify, useAppDispatch, useAddFriendsInfo } from '@/hooks'
 import { useGetAddFriendsListQuery, useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
 import { screenOptionsHasTitle, getFirstLetter } from '@/utils'
 
@@ -28,12 +28,7 @@ export default function FriendsScreen() {
     skip: !isVerify, //没有验证则不发送请求
   })
   //統計待處理的個數
-  const { data: addfriendData, isLoading: isAddFriendloading } = useGetAddFriendsListQuery(
-    { page: 1 },
-    {
-      skip: !isVerify,
-    }
-  )
+  const { addFriendsList: addfriendData } = useAddFriendsInfo()
   console.log('addfriendData', addfriendData)
 
   const groupsList = useMemo(() => {
@@ -172,8 +167,15 @@ export default function FriendsScreen() {
       </View>
     )
   }
-  const goToFriendsDetails = (index: number) => {
-    router.push(`/friendDetail/${index}`)
+  const goToFriendsDetails = item => {
+    router.push({
+      pathname: `/friendDetail/${item.id}`,
+      params: {
+        displayName: item.displayName,
+        avatar: item.avatar,
+        remark: item.desc,
+      },
+    })
   }
   const goToGroupDetails = (index: number) => {
     router.push(`/groupDetail/${index}`)
@@ -200,24 +202,26 @@ export default function FriendsScreen() {
           <Icons.Feather name="user-plus" size={28} className="icon text-[#1677FF] ml-2" />
         </TouchableOpacity>
       </View>
-      <TouchableOpacity onPress={() => goToAddFriends()}>
-        <View className="flex flex-row px-4 py-2 pt-4  bg-white items-center justify-between">
-          <View className="flex-row items-center">
-            <Image
-              className="rounded-lg"
-              style={{ width: 36, height: 36 }}
-              source={require('@/assets/images/friends.png')}
-            />
-            <Text className="ml-4">新的朋友</Text>
+      {addfriendData.data?.items.length > 0 && (
+        <TouchableOpacity onPress={() => goToAddFriends()}>
+          <View className="flex flex-row px-4 py-2 pt-4  bg-white items-center justify-between">
+            <View className="flex-row items-center">
+              <Image
+                className="rounded-lg"
+                style={{ width: 36, height: 36 }}
+                source={require('@/assets/images/friends.png')}
+              />
+              <Text className="ml-4">新的朋友</Text>
+            </View>
+            <View
+              className="rounded-full bg-[#1677FF] items-center justify-center"
+              style={{ width: 18, height: 18 }}
+            >
+              <Text className="text-white">{addfriendData.data?.items.length}</Text>
+            </View>
           </View>
-          <View
-            className="rounded-full bg-[#1677FF] items-center justify-center"
-            style={{ width: 18, height: 18 }}
-          >
-            <Text className="text-white">1</Text>
-          </View>
-        </View>
-      </TouchableOpacity>
+        </TouchableOpacity>
+      )}
       <View style={{ flex: 1 }}>
         <FlashList
           data={flatListData}
@@ -225,7 +229,7 @@ export default function FriendsScreen() {
           renderItem={({ item, index }) => {
             if (item.type === 'header') {
               return (
-                <View className="text-[#737373] bg-[#fafbfc] px-4 py-2 text-xs">
+                <View className="text-[#737373] bg-[#fafbfc] px-4 py-3 text-xs">
                   <Text className="font-medium">{item.title}</Text>
                 </View>
               )
@@ -234,7 +238,7 @@ export default function FriendsScreen() {
               return (
                 <TouchableOpacity
                   className="flex flex-row px-4 items-center bg-white"
-                  onPress={() => goToFriendsDetails(item.data.contactee.id)}
+                  onPress={() => goToFriendsDetails(item.data.contactee)}
                 >
                   <Image
                     className="rounded-lg my-2"

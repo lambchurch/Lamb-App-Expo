@@ -13,7 +13,9 @@ import {
   Dimensions,
 } from 'react-native'
 
-import { LoginBtn, ShowWrapper, RouterbackButton } from '@/components'
+import { ShowWrapper } from '@/components'
+import { useVerify } from '@/hooks'
+import { useGetGroupDetailQuery } from '@/services'
 import { screenOptionsHasTitleBack } from '@/utils'
 
 export default function GroupDetail() {
@@ -24,7 +26,22 @@ export default function GroupDetail() {
   const [videoList, setVideoList] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}])
   const [memberList, setMemberList] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}])
   const { id: groupId } = useLocalSearchParams()
-  console.log('id', groupId)
+  const isVerify = useVerify()
+  const {
+    data: groupDetail,
+    isLoading,
+    error,
+    refetch,
+    isFetching,
+    isError,
+    isSuccess,
+  } = useGetGroupDetailQuery(
+    { groupId },
+    {
+      skip: !isVerify, //没有验证则不发送请求
+    }
+  )
+  console.log('groupDetail', groupDetail)
   const memberLists = useMemo(() => {
     const data = _.cloneDeep(memberList)
     if (data.length - 1 >= 9) {
@@ -34,6 +51,12 @@ export default function GroupDetail() {
       return data
     }
   }, [memberList])
+  const groupDetailData = useMemo(() => {
+    if (isSuccess && groupDetail) {
+      return groupDetail.data.data
+    }
+    return {}
+  }, [isSuccess, groupDetail])
   const remarkChange = () => {
     setIsShowRemark(!isShowRemark)
   }
@@ -43,7 +66,17 @@ export default function GroupDetail() {
   const ITEM_SIZE = (screenWidth - ITEM_MARGIN * 4) / 3 // (屏幕宽度 - 总间距) / 3
   const ITEM_MARGIN_SIX = 5
   const ITEM_SIZE_SIX = (screenWidth - ITEM_MARGIN_SIX * 4) / 6
-
+  // name
+  const submitHander = data => {
+    // if (userInfo.displayName !== data.displayName) {
+    //   editUser({
+    //     body: {
+    //       displayName: data.displayName,
+    //       avatar: userInfo.avatar,
+    //     },
+    //   })
+    // }
+  }
   return (
     <>
       <Stack.Screen
@@ -52,7 +85,10 @@ export default function GroupDetail() {
           title: '',
           headerRight: () => (
             <View className="">
-              <TouchableOpacity onPress={() => {}}>
+              <TouchableOpacity
+                onPress={() => {}}
+                style={{ width: 30, height: 30, justifyContent: 'center', alignItems: 'center' }}
+              >
                 <Image
                   className=""
                   style={{ width: 24, height: 24 }}
@@ -72,7 +108,9 @@ export default function GroupDetail() {
           />
           <View className="flex flex-row justify-center items-center space-x-2 mt-1">
             {!isShowRemark && (
-              <Text className="text-lg font-bold text-xl ">{remark ? remark : '灯光组'}</Text>
+              <Text className="text-lg font-bold text-xl ">
+                {groupDetailData?.name ? groupDetailData?.name : '灯光组'}
+              </Text>
             )}
             {isShowRemark && (
               <TextInput
@@ -87,6 +125,7 @@ export default function GroupDetail() {
                 onSubmitEditing={() => {
                   // 用户按下回车键时的处理
                   setIsShowRemark(false) // 可以隐藏输入框
+                  submitHander({ name: remark })
                 }}
                 autoFocus // 自动获取焦点
                 onBlur={() => setIsShowRemark(false)} // 失去焦点时隐藏
@@ -269,14 +308,14 @@ export default function GroupDetail() {
         </View>
       </ScrollView>
 
-      {/* <ShowWrapper
+      <ShowWrapper
         error={error}
         isError={isError}
         refetch={refetch}
         isFetching={isFetching}
         isSuccess={isSuccess}
         type="detail"
-      /> */}
+      />
     </>
   )
 }

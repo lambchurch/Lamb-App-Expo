@@ -48,9 +48,6 @@ const baseQueryWithInterceptor = retry(
           // 防止多次跳转
           const currentRouteName = NavigationService.getCurrentRoute().name
           __DEV__ && console.log('\x1b[33m', new Date(), 'currentRouteName', currentRouteName)
-          // if (currentRouteName !== 'login') {
-          //   router.replace('/login')
-          // }
           if (currentRouteName !== 'message' && currentRouteName !== 'login') {
             router.replace('/login')
           }
@@ -86,6 +83,7 @@ const apiSlice = createApi({
     'Message',
     'My',
     'Group',
+    'GroupDetail',
     'AddFriends',
     'FriendsListSearch',
   ],

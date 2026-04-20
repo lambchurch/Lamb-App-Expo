@@ -3,9 +3,9 @@ import { Link, Stack, useRouter } from 'expo-router'
 import { useState, useMemo } from 'react'
 import { View, Text, Pressable, TextInput, TouchableOpacity, Image } from 'react-native'
 
-import { EmptySearchList, Icons } from '@/components'
+import { EmptySearchList, Icons, PageLoading } from '@/components'
 import { useDebounce } from '@/hooks'
-import { useGetFriendsSearchListQuery } from '@/services'
+import { useGetALlFriendsListByorgQuery } from '@/services'
 import { screenOptionsHasTitle } from '@/utils'
 
 export default function SerachScreen() {
@@ -16,10 +16,10 @@ export default function SerachScreen() {
   const router = useRouter()
 
   const debouncedSearch = useDebounce(search, 1200)
-  const { data, isLoading, error, isError, isSuccess } = useGetFriendsSearchListQuery(
-    { keyword: debouncedSearch },
+  const { data, isLoading, error, isError, isSuccess } = useGetALlFriendsListByorgQuery(
+    { q: debouncedSearch, orgId: 1 },
     {
-      skip: !debouncedSearch || search !== debouncedSearch, //没有验证则不发送请求
+      skip: !debouncedSearch, //没有验证则不发送请求
     }
   )
   // const data = {
@@ -35,20 +35,21 @@ export default function SerachScreen() {
   //     },
   //   ],
   // }
-  const filteredFriends = useMemo(() => {
-    if (!data?.data || !Array.isArray(data.data) || !debouncedSearch) {
-      return []
-    }
-    const data2 = data.data.filter(friend => {
-      const searchLower = debouncedSearch.toLowerCase()
-      const name = (friend.contactee.displayName || friend.contactee.nickname || '').toLowerCase()
-      return name.includes(searchLower)
-    })
-    return data2
-  }, [data, debouncedSearch])
-
+  // const filteredFriends = useMemo(() => {
+  //   if (!data?.data || !Array.isArray(data.data) || !debouncedSearch) {
+  //     return []
+  //   }
+  //   const data2 = data.data.filter(friend => {
+  //     const searchLower = debouncedSearch.toLowerCase()
+  //     const name = (friend.contactee.displayName || friend.contactee.nickname || '').toLowerCase()
+  //     return name.includes(searchLower)
+  //   })
+  //   return data2
+  // }, [data, debouncedSearch])
+  // console.log('data1', data)
   //? Handlers
   const handleChange = value => {
+    console.log('handleChange', value)
     setSearch(value)
   }
 
@@ -58,8 +59,17 @@ export default function SerachScreen() {
   const friendsBack = () => {
     router.back()
   }
+  // const goToFriendsAdd = item => {
+  //   router.push(`/addFriendDetail/friendRequest/${item.id}`)
+  // }
   const goToFriendsAdd = item => {
-    router.push(`/addFriendDetail/friendRequest/${item.id}`)
+    router.push({
+      pathname: `/addFriendDetail/friendRequest/${item.id}`,
+      params: {
+        displayName: item.displayName,
+        avatar: item.avatar,
+      },
+    })
   }
 
   //? Render(s)
@@ -79,7 +89,7 @@ export default function SerachScreen() {
             </View>
             <TextInput
               className="flex-grow p-1 text-left bg-transparent outline-none input focus:border-none"
-              placeholder="账号/手机号"
+              placeholder="用户名称"
               type="text"
               value={search}
               onChangeText={handleChange}
@@ -94,35 +104,38 @@ export default function SerachScreen() {
         </View>
 
         <View style={{ flex: 1 }}>
-          <FlashList
-            data={filteredFriends}
-            renderItem={({ item, index }) => {
-              return (
-                <View className="flex flex-row  items-center bg-white">
-                  <Image
-                    className="rounded-lg my-2"
-                    style={{ width: 36, height: 36 }}
-                    source={
-                      item?.avatar
-                        ? { uri: item.contactee.avatar }
-                        : require('@/assets/images/friends.png')
-                    }
-                  />
-                  <View className="flex-1 h-12 flex-row items-center ml-4 border-b border-[#000]/5">
-                    <Text className="text-base">
-                      {item.contactee.displayName || item.contactee.nickname || '未知好友'}
-                    </Text>
+          {isLoading ? (
+            <PageLoading />
+          ) : (
+            <FlashList
+              data={data?.data}
+              renderItem={({ item, index }) => {
+                return (
+                  <View className="flex flex-row  items-center bg-white">
+                    <Image
+                      className="rounded-lg my-2"
+                      style={{ width: 36, height: 36 }}
+                      source={
+                        item?.avatar ? { uri: item.avatar } : require('@/assets/images/friends.png')
+                      }
+                    />
+                    <View className="flex-1 h-12 flex-row items-center ml-4 border-b border-[#000]/5">
+                      <Text className="text-base">
+                        {item.displayName || item.nickname || '未知好友'}
+                      </Text>
+                    </View>
+                    <View className="w-6 h-6 bg-[#1677FF] justify-center items-center rounded-lg">
+                      <TouchableOpacity onPress={() => goToFriendsAdd(item)}>
+                        <Icons.Ionicons name="add-sharp" size={24} className="icon text-[#fff]" />
+                      </TouchableOpacity>
+                    </View>
                   </View>
-                  <View className="w-6 h-6 bg-[#1677FF] justify-center items-center rounded-lg">
-                    <TouchableOpacity onPress={() => goToFriendsAdd(item)}>
-                      <Icons.Ionicons name="add-sharp" size={24} className="icon text-[#fff]" />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )
-            }}
-            estimatedItemSize={50}
-          />
+                )
+              }}
+              estimatedItemSize={50}
+            />
+          )}
+          {data?.data?.length === 0 && <EmptySearchList />}
         </View>
       </View>
     </>

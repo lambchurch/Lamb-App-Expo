@@ -15,9 +15,8 @@ import {
   Keyboard,
 } from 'react-native'
 
-import { emojis } from './emojis'
-
 import Icons from '@/components/common/Icons'
+import { emojis } from '@/components/emojis'
 import { screenOptionsHasTitleBack } from '@/utils'
 // 模拟聊天数据
 const mockMessages = [

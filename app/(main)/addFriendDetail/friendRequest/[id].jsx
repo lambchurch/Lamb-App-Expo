@@ -15,9 +15,9 @@ import { usePostNewFriendsRequestMutation } from '@/services'
 import { screenOptionsHasTitleBack } from '@/utils'
 export default function addFriendDetail() {
   const router = useRouter()
-  const { id } = useLocalSearchParams()
+  const { id, displayName, avatar } = useLocalSearchParams()
   const [remark, setRemark] = useState('')
-  console.log('id', id)
+  console.log('id', id, 'displayName', displayName, avatar)
   const [postNewfriends, { data, isSuccess, isError, isLoading, error }] =
     usePostNewFriendsRequestMutation()
 
@@ -25,14 +25,9 @@ export default function addFriendDetail() {
     setRemark(value)
   }
   const submit = () => {
-    const params = {
-      memberId: id,
-      message: remark,
-    }
-    console.log('submit', params)
     postNewfriends({
       body: {
-        memberId: id,
+        memberId: Number(id),
         message: remark,
       },
     })
@@ -62,11 +57,11 @@ export default function addFriendDetail() {
       <ScrollView className="bg-white">
         <View className="flex justify-center items-center bg-white py-4">
           <Image
-            source={require('@/assets/images/friends.png')} // 静态资源路径
-            style={{ width: 80, height: 80 }}
+            source={avatar ? { uri: avatar } : require('@/assets/images/friends.png')} // 静态资源路径
+            style={{ width: 80, height: 80, borderRadius: 20 }}
             className="inline-block  mb-4"
           />
-          <Text className="font-bold text-xl ">特仑苏之名</Text>
+          <Text className="font-bold text-xl "> {displayName || '未知用户'} </Text>
         </View>
         {/* <ScrollView className="bg-[#F3F3F3] mx-10 h-40 rounded-xl p-3">
           <Text className="text-sm  ">你好，我是不素之霸，快加我好友</Text>
