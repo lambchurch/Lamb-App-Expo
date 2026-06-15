@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "lamb-app",
-    "slug": "lamb-app",
-    "version": "1.0.0",
+    "name": "对接",
+    "slug": "connect",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/start.png",
     "userInterfaceStyle": "light",
@@ -17,10 +17,14 @@
     "assetBundlePatterns": ["**/*"],
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.psyche2024.connect",
       "infoPlist": {
-        "NSCameraUsageDescription": "This app uses the camera to scan barcodes and QR codes."
-      },
-      "bundleIdentifier": "com.christopher0407.lamb-app"
+        "NSCameraUsageDescription": "This app uses the camera to scan barcodes and QR codes.",
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -44,6 +48,12 @@
         }
       ]
     ],
-    "newArchEnabled": true
+    "newArchEnabled": true,
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "bce22f83-cfdd-4ee0-bc1f-796e72a9fc83"
+      }
+    }
   }
 }
