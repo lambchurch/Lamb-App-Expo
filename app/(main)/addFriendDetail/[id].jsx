@@ -21,25 +21,17 @@ export default function addFriendDetail() {
   const [processFriends, { data, isSuccess, isError, isLoading, error }] =
     useProcessFriendsRequestMutation()
   const submit = type => {
-    console.log('submit')
-    processFriends(
-      {
-        body: {
-          requestId: Number(id),
-          result: type,
-        },
+    processFriends({
+      body: {
+        requestId: Number(id),
+        result: type,
       },
-      {
-        onSuccess: data => {
-          if (data.code === 20000) {
-            router.back()
-          }
-        },
-        onError: error => {
-          console.error('操作失败:', error)
-        },
-      }
-    )
+    })
+  }
+  const onSuccess = () => {
+    if (data.code == 20000) {
+      router.back()
+    }
   }
 
   return (
@@ -50,6 +42,15 @@ export default function addFriendDetail() {
           title: '',
         }}
       />
+      {(isSuccess || isError) && (
+        <HandleResponse
+          isError={isError}
+          isSuccess={isSuccess}
+          error={error?.data?.msg || '发生异常'}
+          message={'添加成功'}
+          onSuccess={onSuccess}
+        />
+      )}
       <ScrollView className="bg-white">
         <View className="flex justify-center items-center bg-white py-4">
           <Image

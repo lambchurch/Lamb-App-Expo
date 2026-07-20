@@ -58,7 +58,7 @@ export default function LoginScreen() {
       router.replace('/message')
     }
   }
-  const screenOptions = router.canGoBack() ? screenDefaultOptions : screenOptionsNoTitle
+  const screenOptions = screenOptionsNoTitle
 
   return (
     <>
@@ -73,7 +73,7 @@ export default function LoginScreen() {
           isError={isError}
           isSuccess={isSuccess}
           error={error?.data?.msg || '发生异常'}
-          message={data?.msg}
+          message="登录成功"
           onSuccess={onSuccess}
         />
       )}

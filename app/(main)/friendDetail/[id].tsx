@@ -32,8 +32,14 @@ export default function FriendDetail() {
   const ITEM_MARGIN = 4
   const ITEM_SIZE = (screenWidth - ITEM_MARGIN * 4) / 3 // (屏幕宽度 - 总间距) / 3
   const startChart = () => {
-    console.log(111)
-    router.push(`/chats/friends/${id}`)
+    router.push({
+      pathname: `/chats/friends/${id}`,
+      params: {
+        displayName,
+        avatar,
+        remark: dec,
+      },
+    })
   }
   const goToFriendSetting = () => {
     router.push({

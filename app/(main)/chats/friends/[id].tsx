@@ -1,7 +1,6 @@
 import { FlashList } from '@shopify/flash-list'
-import dayjs from 'dayjs'
-import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
-import { useState, useRef, useMemo } from 'react'
+import { Stack, useLocalSearchParams } from 'expo-router'
+import { useState, useRef, useMemo, useCallback } from 'react'
 import {
   Image,
   TouchableOpacity,
@@ -15,89 +14,128 @@ import {
   Keyboard,
 } from 'react-native'
 
+import MessageBubble from '@/components/chat/MessageBubble'
 import Icons from '@/components/common/Icons'
 import { emojis } from '@/components/emojis'
+import { useUserInfo } from '@/hooks'
+import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
+import useWebSocket from '@/hooks/useWebSocket'
+import { useGetMessagesQuery } from '@/services/message.service'
+import { getChatKey, addMessage } from '@/store/slices/messages.slice'
+import { WSMessage, SendMessagePayload } from '@/types/message'
 import { screenOptionsHasTitleBack } from '@/utils'
-// 模拟聊天数据
-const mockMessages = [
-  {
-    id: '1',
-    type: 'text',
-    content: '你好，在吗？',
-    senderId: 'friend',
-    timestamp: dayjs().subtract(5, 'minute').toISOString(),
-  },
-  {
-    id: '2',
-    type: 'text',
-    content: '在的，有什么事吗？',
-    senderId: 'me',
-    timestamp: dayjs().subtract(4, 'minute').toISOString(),
-  },
-  {
-    id: '3',
-    type: 'text',
-    content: '想问一下下周的活动你参加吗？',
-    senderId: 'friend',
-    timestamp: dayjs().subtract(3, 'minute').toISOString(),
-  },
-  {
-    id: '4',
-    type: 'text',
-    content: '参加的，已经报名了',
-    senderId: 'me',
-    timestamp: dayjs().subtract(2, 'minute').toISOString(),
-  },
-  {
-    id: '5',
-    type: 'text',
-    content: '好的，那到时候见',
-    senderId: 'friend',
-    timestamp: dayjs().subtract(1, 'minute').toISOString(),
-  },
-]
+
+// 模块级常量，避免 selector 每次返回新的空数组引用导致不必要的重渲染
+const EMPTY_MESSAGES: WSMessage[] = []
 
 export default function ChatScreen() {
-  const { id } = useLocalSearchParams()
-  const [messages, setMessages] = useState(mockMessages)
+  const { id, displayName: friendName, avatar: friendAvatar } = useLocalSearchParams()
+  const friendId = Number(id)
+  const dispatch = useAppDispatch()
+  const { userInfo } = useUserInfo()
+  const currentUserId: number = userInfo?.userId ?? 0
+  const currentUserAvatar: string = userInfo?.avatar ?? ''
+  const currentUserName: string = userInfo?.displayName ?? userInfo?.username ?? ''
+  const chatKey = useMemo(
+    () => getChatKey('member', friendId, currentUserId),
+    [friendId, currentUserId]
+  )
+  // console.log("userInfo",userInfo)
+  // WS 连接
+  const { isConnected, sendMessage } = useWebSocket()
+
+  // 历史消息
+  // const { data: historyData, isLoading: historyLoading } = useGetMessagesQuery({
+  //   destinationId: friendId,
+  //   dtype: 'member',
+  //   page: 1,
+  //   size: 50,
+  // })
+
+  // 从 Redux store 获取实时消息
+  const storeMessages = useAppSelector((state: any) => {
+    const allKeys = Object.keys(state.messages?.conversations ?? {})
+    __DEV__ &&
+      console.log(
+        '[selector] chatKey:',
+        chatKey,
+        '| allKeys:',
+        allKeys,
+        '| currentUserId:',
+        currentUserId
+      )
+    return state.messages?.conversations?.[chatKey] ?? EMPTY_MESSAGES
+  })
+
+  __DEV__ &&
+    console.log('[render] storeMessages length:', storeMessages.length, 'chatKey:', chatKey)
+
+  // 合并历史消息和实时消息（通过 id 去重）
+  const messages: WSMessage[] = useMemo(() => {
+    // const historyMsgs: WSMessage[] = historyData?.data?.list || historyData?.data || []
+    const merged = new Map<string, WSMessage>()
+    // historyMsgs.forEach(m => merged.set(m.id, m))
+    storeMessages.forEach(m => merged.set(m.id, m))
+    return Array.from(merged.values()).sort((a, b) => a.createdAt - b.createdAt)
+  }, [storeMessages])
+
+  __DEV__ && console.log('[render] messages length:', messages.length)
+
   const [inputText, setInputText] = useState('')
   const [showKeyboard, setShowKeyboard] = useState(true)
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [showMorePanel, setShowMorePanel] = useState(false)
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
   const flashListRef = useRef<FlashList<any>>(null)
+  const historyLoading = false
 
-  // 好友信息（实际应从接口获取）
+  // 好友信息（从好友详情页路由参数传入）
   const friendInfo = useMemo(
     () => ({
       id: id as string,
-      displayName: '特仑苏之名',
-      avatar: null,
+      displayName: (friendName as string) || '好友',
+      avatar: (friendAvatar as string) || '',
     }),
-    [id]
+    [id, friendName, friendAvatar]
   )
-
-  const handleSendMessage = () => {
+  const handleSendMessage = useCallback(() => {
     if (!inputText.trim()) {
       Alert.alert('提示', '请输入消息内容')
       return
     }
 
-    const newMessage = {
-      id: Date.now().toString(),
-      type: 'text',
-      content: inputText.trim(),
-      senderId: 'me',
-      timestamp: dayjs().toISOString(),
+    if (!isConnected) {
+      Alert.alert('提示', '网络连接断开，请稍后重试')
+      return
     }
 
-    setMessages(prev => [...prev, newMessage])
+    const payload: SendMessagePayload = {
+      destination: friendId,
+      source: currentUserId,
+      dtype: 'member',
+      ctype: 'text',
+      text: { content: inputText.trim() },
+    }
+
+    // 乐观更新：发送后立即写入 Redux，服务端回传时 addMessage 内部会通过 id 去重
+    const optimisticMessage: WSMessage = {
+      id: `local_${Date.now()}`,
+      createdAt: Date.now(),
+      source: currentUserId,
+      destination: friendId,
+      dtype: 'member',
+      ctype: 'text',
+      text: { content: inputText.trim() },
+    }
+    dispatch(addMessage(optimisticMessage))
+
+    sendMessage(payload)
     setInputText('')
 
     setTimeout(() => {
       flashListRef.current?.scrollToEnd({ animated: true })
     }, 100)
-  }
+  }, [inputText, isConnected, friendId, currentUserId, dispatch, sendMessage])
 
   const toggleVoiceInput = () => {
     setShowKeyboard(!showKeyboard)
@@ -188,36 +226,16 @@ export default function ChatScreen() {
           <FlashList
             ref={flashListRef}
             data={messages}
+            extraData={messages.length}
+            keyExtractor={item => item.id}
             renderItem={({ item }) => (
-              <View
-                className={`flex-row px-4 py-3 ${item.senderId === 'me' ? 'flex-row-reverse' : ''}`}
-              >
-                <Image
-                  source={
-                    item.senderId === 'me'
-                      ? require('@/assets/images/user.png')
-                      : require('@/assets/images/friends.png')
-                  }
-                  style={{ width: 40, height: 40 }}
-                  className="rounded-lg"
-                />
-
-                <View
-                  className={`max-w-[70%] mx-3 px-4 py-3 rounded-xl ${
-                    item.senderId === 'me' ? 'bg-[#1677FF]' : 'bg-[#F5F5F5]'
-                  }`}
-                >
-                  {item.type === 'text' && (
-                    <Text
-                      className={`text-base ${
-                        item.senderId === 'me' ? 'text-white' : 'text-[#4D4D4C]'
-                      }`}
-                    >
-                      {item.content}
-                    </Text>
-                  )}
-                </View>
-              </View>
+              <MessageBubble
+                message={item}
+                currentUserId={currentUserId}
+                currentUserAvatar={currentUserAvatar}
+                friendAvatar={friendInfo.avatar}
+                allMessages={messages}
+              />
             )}
             estimatedItemSize={80}
             contentContainerStyle={{
@@ -227,6 +245,17 @@ export default function ChatScreen() {
             onContentSizeChange={() => {
               flashListRef.current?.scrollToEnd({ animated: false })
             }}
+            ListEmptyComponent={
+              historyLoading ? (
+                <View className="items-center py-10">
+                  <Text className="text-gray-400">加载中...</Text>
+                </View>
+              ) : (
+                <View className="items-center py-10">
+                  <Text className="text-gray-400">暂无消息记录</Text>
+                </View>
+              )
+            }
           />
 
           <View className="bg-white px-4 py-2 pb-10">

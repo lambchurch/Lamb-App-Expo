@@ -29,7 +29,6 @@ export default function FriendsScreen() {
   })
   //統計待處理的個數
   const { addFriendsList: addfriendData } = useAddFriendsInfo()
-  console.log('addfriendData', addfriendData)
 
   const groupsList = useMemo(() => {
     if (!groupData?.data || !Array.isArray(groupData.data)) {

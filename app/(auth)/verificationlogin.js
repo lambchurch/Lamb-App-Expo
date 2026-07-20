@@ -72,8 +72,8 @@ export default function LoginScreen() {
         <HandleResponse
           isError={isError}
           isSuccess={isSuccess}
-          error={error?.data?.message || '发生异常'}
-          message={data?.message}
+          error={error?.data?.msg || '发生异常'}
+          message={data?.msg}
           onSuccess={onSuccess}
         />
       )}

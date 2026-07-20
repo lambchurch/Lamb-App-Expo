@@ -42,8 +42,8 @@ const UserNameModal = props => {
         <HandleResponse
           isError={isError}
           isSuccess={isSuccess}
-          error={error?.data?.message}
-          message={data?.message}
+          error={error?.data?.msg}
+          message={data?.msg}
           onSuccess={onClose}
         />
       )}

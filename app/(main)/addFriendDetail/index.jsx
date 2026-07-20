@@ -11,7 +11,6 @@ export default function AddFriendsList() {
   const router = useRouter()
   const flashListRef = useRef(null)
   const { addFriendsList: addfriendData, isLoading } = useAddFriendsInfo()
-  console.log('addfriendData1', addfriendData)
   //  kContactsRequestRejected = -2
   //  kContactsRequestPending  = 0
   //  kContactsRequestAccepted = 1

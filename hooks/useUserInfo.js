@@ -1,4 +1,5 @@
 import { router } from 'expo-router'
+import { useEffect } from 'react'
 
 import { useAppDispatch } from './useRedux'
 import useVerify from './useVerify'
@@ -23,7 +24,12 @@ export default function useUserInfo() {
     nextAction()
   }
 
-  if (isError) dispatch(userLogout())
+  // 仅在渲染后触发，避免在渲染期直接 dispatch；且只针对登录过期错误码登出
+  useEffect(() => {
+    if (isError && error?.data?.code === 50018) {
+      dispatch(userLogout())
+    }
+  }, [isError, error, dispatch])
 
   return {
     userInfo: data?.data,

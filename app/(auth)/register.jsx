@@ -50,21 +50,24 @@ export default function RegisterScreen() {
   }, [])
 
   //? Handlers
-  const onSubmit = ({ userName, email, pwd, vcode, cellPhone }) => {
-    // if (userName && email && pwd) {
-    //   const encryptedPassword = md5(pwd)
-    //   console.log('Register', { userName, email, pwd: encryptedPassword, cellPhone, vcode })
-    //   createUser({
-    //     body: { userName, email, pwd: encryptedPassword, cellPhone, vcode },
-    //   })
-    // }
-    router.push('/invitationCode')
+  const onSubmit = async({ userName, email, pwd, vcode, cellPhone }) => {
+    if (userName && email && pwd) {
+      const encryptedPassword = md5(pwd)
+      console.log('Register', { userName, email, pwd: encryptedPassword, cellPhone, vcode }) 
+      await createUser({
+        body: { userName, email, pwd: encryptedPassword, cellPhone, vcode },
+      })
+  
+    }
+
   }
 
   const onSuccess = () => {
     // dispatch(userLogin(data.data.token))
-    console.log('Register Success')
-    router.back()
+    // console.log('Register Success')
+
+    router.push('/invitationCode')
+    // router.back()
   }
 
   return (
@@ -79,8 +82,8 @@ export default function RegisterScreen() {
         <HandleResponse
           isError={isError}
           isSuccess={isSuccess}
-          error={error?.data?.message || '发生异常'}
-          message={data?.message}
+          error={'注册发生异常'}
+          message={data?.msg}
           onSuccess={onSuccess}
         />
       )}

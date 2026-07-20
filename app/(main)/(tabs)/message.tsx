@@ -95,7 +95,7 @@ export default function StartScreen() {
   ])
   // 对消息列表进行排序，置顶的消息始终在前面
   const sortedMessageList = useMemo(() => {
-    console.log('sortedMessageList', messagelist)
+    // console.log('sortedMessageList', messagelist)
     return [...messagelist].sort((a, b) => {
       // isTop为true的项排在前面
       if (a.isTop && !b.isTop) return -1

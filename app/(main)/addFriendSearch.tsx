@@ -4,7 +4,7 @@ import { useState, useMemo } from 'react'
 import { View, Text, Pressable, TextInput, TouchableOpacity, Image } from 'react-native'
 
 import { EmptySearchList, Icons, PageLoading } from '@/components'
-import { useDebounce } from '@/hooks'
+import { useDebounce, useUserInfo } from '@/hooks'
 import { useGetALlFriendsListByorgQuery } from '@/services'
 import { screenOptionsHasTitle } from '@/utils'
 
@@ -13,6 +13,7 @@ export default function SerachScreen() {
 
   //? States
   const [search, setSearch] = useState('')
+
   const router = useRouter()
 
   const debouncedSearch = useDebounce(search, 1200)
@@ -22,34 +23,15 @@ export default function SerachScreen() {
       skip: !debouncedSearch, //没有验证则不发送请求
     }
   )
-  // const data = {
-  //   data: [
-  //     {
-  //       id: 2,
-  //       contactee: {
-  //         id: 1,
-  //         displayName: '张三',
-  //         nickname: '张三',
-  //         avatar: 'https://picsum.photos/200/300',
-  //       },
-  //     },
-  //   ],
-  // }
-  // const filteredFriends = useMemo(() => {
-  //   if (!data?.data || !Array.isArray(data.data) || !debouncedSearch) {
-  //     return []
-  //   }
-  //   const data2 = data.data.filter(friend => {
-  //     const searchLower = debouncedSearch.toLowerCase()
-  //     const name = (friend.contactee.displayName || friend.contactee.nickname || '').toLowerCase()
-  //     return name.includes(searchLower)
-  //   })
-  //   return data2
-  // }, [data, debouncedSearch])
-  // console.log('data1', data)
-  //? Handlers
+  const { userInfo } = useUserInfo()
+  const currentUserId = userInfo?.userId
+
+  const filteredData = useMemo(() => {
+    if (!data?.data || !Array.isArray(data.data)) return []
+    return data.data.filter(item => item.id !== currentUserId)
+  }, [data, currentUserId])
+
   const handleChange = value => {
-    console.log('handleChange', value)
     setSearch(value)
   }
 
@@ -59,9 +41,6 @@ export default function SerachScreen() {
   const friendsBack = () => {
     router.back()
   }
-  // const goToFriendsAdd = item => {
-  //   router.push(`/addFriendDetail/friendRequest/${item.id}`)
-  // }
   const goToFriendsAdd = item => {
     router.push({
       pathname: `/addFriendDetail/friendRequest/${item.id}`,
@@ -108,7 +87,7 @@ export default function SerachScreen() {
             <PageLoading />
           ) : (
             <FlashList
-              data={data?.data}
+              data={filteredData}
               renderItem={({ item, index }) => {
                 return (
                   <View className="flex flex-row  items-center bg-white">
@@ -135,7 +114,7 @@ export default function SerachScreen() {
               estimatedItemSize={50}
             />
           )}
-          {data?.data?.length === 0 && <EmptySearchList />}
+          {isSuccess && filteredData.length === 0 && <EmptySearchList />}
         </View>
       </View>
     </>
