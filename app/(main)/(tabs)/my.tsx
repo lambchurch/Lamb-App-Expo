@@ -122,7 +122,7 @@ export default function StartScreen() {
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 1,
+        quality: 0.5, // 0~1，降低质量减小文件体积
       })
     } else if (type === 'album') {
       // 从相册选择
@@ -137,7 +137,7 @@ export default function StartScreen() {
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 1,
+        quality: 0.5, // 0~1，降低质量减小文件体积
       })
     }
     if (!result.canceled && result.assets && result.assets.length > 0) {

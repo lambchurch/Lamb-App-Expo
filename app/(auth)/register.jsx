@@ -35,12 +35,13 @@ export default function RegisterScreen() {
   } = useForm({
     resolver: yupResolver(registerSchema),
     defaultValues: {
-      userName: 'test2',
+      userName: '',
       cellPhone: '18878671234',
       vcode: '847694',
-      pwd: '123456',
-      email: 'e.udyvneq@cunzqpqd.mp',
-      confirmPassword: '123456',
+      // pwd: '123456',
+      // email: 'e.udyvneq@cunzqpqd.mp',
+      email:'',
+      // confirmPassword: '123456',
     },
   })
 
