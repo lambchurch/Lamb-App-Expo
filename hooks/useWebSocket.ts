@@ -28,7 +28,7 @@ export default function useWebSocket() {
       if (!message.id) {
         message.id = `ws_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
       }
-      __DEV__ && console.log('[useWebSocket] dispatch addMessage:', message.id)
+      __DEV__ && console.log('[useWebSocket] dispatch addMessage:', message)
       dispatch(addMessage(message))
     })
 

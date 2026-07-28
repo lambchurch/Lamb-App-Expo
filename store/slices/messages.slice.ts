@@ -32,14 +32,11 @@ const messagesSlice = createSlice({
     /** 追加一条消息（WS 收到或本地发送） */
     addMessage: (state, action: PayloadAction<WSMessage & { currentUserId?: number }>) => {
       const msg = action.payload
+      // 统一 createdAt 为秒级时间戳（毫秒级 > 1e12 则除以 1000）
+      if (msg.createdAt > 1e12) {
+        msg.createdAt = Math.floor(msg.createdAt / 1000)
+      }
       const chatKey = getChatKey(msg.dtype, msg.destination, msg.source)
-      __DEV__ &&
-        console.log('[addMessage] chatKey:', chatKey, '| msg:', {
-          dtype: msg.dtype,
-          destination: msg.destination,
-          source: msg.source,
-        })
-
       if (!state.conversations[chatKey]) {
         state.conversations[chatKey] = []
       }
@@ -54,16 +51,25 @@ const messagesSlice = createSlice({
     /** 批量设置消息（历史消息加载） */
     setMessages: (state, action: PayloadAction<{ chatKey: string; messages: WSMessage[] }>) => {
       const { chatKey, messages } = action.payload
-      state.conversations[chatKey] = messages
+      // 统一 createdAt 为秒级时间戳
+      state.conversations[chatKey] = messages.map(m => ({
+        ...m,
+        createdAt: m.createdAt > 1e12 ? Math.floor(m.createdAt / 1000) : m.createdAt,
+      }))
     },
 
     /** 向前追加历史消息（加载更多） */
     prependMessages: (state, action: PayloadAction<{ chatKey: string; messages: WSMessage[] }>) => {
       const { chatKey, messages } = action.payload
+      // 统一 createdAt 为秒级时间戳
+      const normalized = messages.map(m => ({
+        ...m,
+        createdAt: m.createdAt > 1e12 ? Math.floor(m.createdAt / 1000) : m.createdAt,
+      }))
       if (state.conversations[chatKey]) {
-        state.conversations[chatKey] = [...messages, ...state.conversations[chatKey]]
+        state.conversations[chatKey] = [...normalized, ...state.conversations[chatKey]]
       } else {
-        state.conversations[chatKey] = messages
+        state.conversations[chatKey] = normalized
       }
     },
 

@@ -1,6 +1,6 @@
 import { FlashList } from '@shopify/flash-list'
 import { Stack, useLocalSearchParams } from 'expo-router'
-import { useState, useRef, useMemo, useCallback } from 'react'
+import { useState, useRef, useMemo, useCallback, useEffect } from 'react'
 import {
   Image,
   TouchableOpacity,
@@ -13,6 +13,7 @@ import {
   Alert,
   Keyboard,
 } from 'react-native'
+import { v4 as uuidv4 } from 'uuid'
 
 import MessageBubble from '@/components/chat/MessageBubble'
 import Icons from '@/components/common/Icons'
@@ -21,9 +22,10 @@ import { useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
 import { useGetMessagesQuery } from '@/services/message.service'
-import { getChatKey, addMessage } from '@/store/slices/messages.slice'
+import { getChatKey, addMessage, clearAllMessages } from '@/store/slices/messages.slice'
 import { WSMessage, SendMessagePayload } from '@/types/message'
 import { screenOptionsHasTitleBack } from '@/utils'
+import 'react-native-get-random-values'
 
 // 模块级常量，避免 selector 每次返回新的空数组引用导致不必要的重渲染
 const EMPTY_MESSAGES: WSMessage[] = []
@@ -54,22 +56,8 @@ export default function ChatScreen() {
 
   // 从 Redux store 获取实时消息
   const storeMessages = useAppSelector((state: any) => {
-    const allKeys = Object.keys(state.messages?.conversations ?? {})
-    __DEV__ &&
-      console.log(
-        '[selector] chatKey:',
-        chatKey,
-        '| allKeys:',
-        allKeys,
-        '| currentUserId:',
-        currentUserId
-      )
     return state.messages?.conversations?.[chatKey] ?? EMPTY_MESSAGES
   })
-
-  __DEV__ &&
-    console.log('[render] storeMessages length:', storeMessages.length, 'chatKey:', chatKey)
-
   // 合并历史消息和实时消息（通过 id 去重）
   const messages: WSMessage[] = useMemo(() => {
     // const historyMsgs: WSMessage[] = historyData?.data?.list || historyData?.data || []
@@ -78,8 +66,6 @@ export default function ChatScreen() {
     storeMessages.forEach(m => merged.set(m.id, m))
     return Array.from(merged.values()).sort((a, b) => a.createdAt - b.createdAt)
   }, [storeMessages])
-
-  __DEV__ && console.log('[render] messages length:', messages.length)
 
   const [inputText, setInputText] = useState('')
   const [showKeyboard, setShowKeyboard] = useState(true)
@@ -115,17 +101,13 @@ export default function ChatScreen() {
       dtype: 'member',
       ctype: 'text',
       text: { content: inputText.trim() },
+      id: uuidv4(),
     }
 
     // 乐观更新：发送后立即写入 Redux，服务端回传时 addMessage 内部会通过 id 去重
     const optimisticMessage: WSMessage = {
-      id: `local_${Date.now()}`,
-      createdAt: Date.now(),
-      source: currentUserId,
-      destination: friendId,
-      dtype: 'member',
-      ctype: 'text',
-      text: { content: inputText.trim() },
+      createdAt: Math.floor(Date.now() / 1000), // 秒级时间戳，与服务端保持一致
+      ...payload,
     }
     dispatch(addMessage(optimisticMessage))
 
@@ -142,7 +124,9 @@ export default function ChatScreen() {
     setShowEmojiPanel(false)
     setShowMorePanel(false)
   }
-
+  // useEffect(() => {
+  //   dispatch(clearAllMessages())  // 清除后删掉这行
+  // }, [])
   const toggleEmojiPanel = () => {
     if (showEmojiPanel) {
       setShowEmojiPanel(false)

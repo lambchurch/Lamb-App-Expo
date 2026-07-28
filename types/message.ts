@@ -33,7 +33,7 @@ export interface LinkContent {
 
 // 完整消息结构
 export interface WSMessage {
-  id: string
+  id?: string
   createdAt: number
   source: number
   dtype: DestinationType
@@ -59,4 +59,5 @@ export interface SendMessagePayload {
   media?: MediaContent
   file?: FileContent
   link?: LinkContent
+  id?: string
 }

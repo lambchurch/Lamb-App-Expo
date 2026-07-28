@@ -27,8 +27,8 @@ export default function MessageBubble({ message, currentUserId, allMessages }: P
     return allMessages.find(m => m.id === message.quoteId) || null
   }, [message.quoteId, allMessages])
 
-  // 格式化时间
-  const timeText = dayjs(message.createdAt).format('HH:mm')
+  // 格式化时间（addMessage 已统一为秒级时间戳）
+  const timeText = dayjs(message.createdAt * 1000).format('MM-DD HH:mm')
 
   // 根据 ctype 渲染对应内容
   const renderContent = () => {
