@@ -1,0 +1,94 @@
+import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
+import { useState } from 'react'
+import {
+  Image,
+  TouchableOpacity,
+  View,
+  Text,
+  TextInput,
+  Dimensions,
+  ScrollView,
+} from 'react-native'
+
+import { LoginBtn, HandleResponse } from '@/components'
+import { usePostNewFriendsRequestMutation } from '@/services'
+import { screenOptionsHasTitleBack } from '@/utils'
+export default function addFriendDetail() {
+  const router = useRouter()
+  const { id, displayName, avatar } = useLocalSearchParams()
+  const [remark, setRemark] = useState('')
+  console.log('id', id, 'displayName', displayName, avatar)
+  const [postNewfriends, { data, isSuccess, isError, isLoading, error }] =
+    usePostNewFriendsRequestMutation()
+
+  const remarkChange = value => {
+    setRemark(value)
+  }
+  const submit = () => {
+    postNewfriends({
+      body: {
+        memberId: Number(id),
+        message: remark,
+      },
+    })
+  }
+  const onSuccess = () => {
+    if (data.code == 20000) {
+      router.replace('/friends')
+    }
+  }
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          ...screenOptionsHasTitleBack,
+          title: '',
+        }}
+      />
+      {(isSuccess || isError) && (
+        <HandleResponse
+          isError={isError}
+          isSuccess={isSuccess}
+          error={error?.data?.msg || '发生异常'}
+          message={data?.msg}
+          onSuccess={onSuccess}
+        />
+      )}
+      <ScrollView className="bg-white">
+        <View className="flex justify-center items-center bg-white py-4">
+          <Image
+            source={avatar ? { uri: avatar } : require('@/assets/images/friends.png')} // 静态资源路径
+            style={{ width: 80, height: 80, borderRadius: 20 }}
+            className="inline-block  mb-4"
+          />
+          <Text className="font-bold text-xl "> {displayName || '未知用户'} </Text>
+        </View>
+        {/* <ScrollView className="bg-[#F3F3F3] mx-10 h-40 rounded-xl p-3">
+          <Text className="text-sm  ">你好，我是不素之霸，快加我好友</Text>
+        </ScrollView> */}
+        <View className="bg-[#F3F3F3] mx-10 h-40 rounded-xl p-3">
+          <TextInput
+            className="flex-grow p-1 text-left bg-transparent outline-none input focus:border-none"
+            placeholder="添加备注"
+            type="text"
+            value={remark}
+            onChangeText={remarkChange}
+            multiline
+            numberOfLines={3}
+            textAlignVertical="top"
+          />
+        </View>
+
+        <View className="bg-white h-2/6 px-10 pt-10">
+          <LoginBtn
+            onPress={() => submit()}
+            className="mt-2 bg-[#1677FF] rounded-xl"
+            textClassName="text-white"
+          >
+            添加好友
+          </LoginBtn>
+        </View>
+      </ScrollView>
+    </>
+  )
+}
