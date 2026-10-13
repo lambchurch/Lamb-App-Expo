@@ -22,10 +22,16 @@ import { useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
 import { useGetMessagesQuery } from '@/services/message.service'
-import { getChatKey, addMessage, clearAllMessages } from '@/store/slices/messages.slice'
+import { getChatKey, addMessage, updateMessage, clearAllMessages } from '@/store/slices/messages.slice'
 import { WSMessage, SendMessagePayload } from '@/types/message'
 import { screenOptionsHasTitleBack } from '@/utils'
 import 'react-native-get-random-values'
+import * as ImagePicker from 'expo-image-picker'
+import {
+  uploadFileWithProgress,
+  useCreateShareFileMutation,
+  useGetSharedFileMutation,
+} from '@/services/file.service'
 
 // 模块级常量，避免 selector 每次返回新的空数组引用导致不必要的重渲染
 const EMPTY_MESSAGES: WSMessage[] = []
@@ -74,6 +80,9 @@ export default function ChatScreen() {
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
   const flashListRef = useRef<FlashList<any>>(null)
   const historyLoading = false
+  const [createShareFile] = useCreateShareFileMutation()
+  const [getSharedFile] = useGetSharedFileMutation()
+  const token = useAppSelector((state: any) => state.user.token)
 
   // 好友信息（从好友详情页路由参数传入）
   const friendInfo = useMemo(
@@ -84,6 +93,137 @@ export default function ChatScreen() {
     }),
     [id, friendName, friendAvatar]
   )
+
+  /**
+   * 选择并上传多个图片/视频
+   * 流程：多选 → 逐个调 uploadFile → 成功后发送 media 消息（乐观更新）
+   */
+  const handleImagesAndVideos = useCallback(async () => {
+    const { granted } = await ImagePicker.requestMediaLibraryPermissionsAsync()
+    if (!granted) {
+      Alert.alert('提示', '需要相册权限才能选择图片或视频')
+      return
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.All, // 同时支持图片和视频
+      allowsMultipleSelection: true, // 支持多选
+      quality: 0.7, // 压缩质量
+    })
+
+    if (result.canceled || !result.assets?.length) return
+
+    if (!isConnected) {
+      Alert.alert('提示', '网络连接断开，请稍后重试')
+      return
+    }
+
+    const pending = result.assets.map(asset => {
+      const { uri, mimeType, fileName } = asset
+      const messageType: 'image' | 'video' =
+        mimeType?.startsWith('video/') || asset.type === 'video' ? 'video' : 'image'
+      const ext = messageType === 'video' ? 'mp4' : 'jpg'
+      const name = fileName || `${messageType}_${Date.now()}.${ext}`
+      const mediaType = name.split('.').pop()
+      const id = uuidv4()
+      const placeholder: WSMessage = {
+        id,
+        createdAt: Math.floor(Date.now() / 1000),
+        destination: friendId,
+        source: currentUserId,
+        dtype: 'member',
+        ctype: 'media',
+        media: {
+          thumbnail: uri,
+          hd: uri,
+          original: uri,
+          type: messageType,
+          mediaType,
+        },
+        uploadStatus: 'uploading',
+        uploadProgress: 0,
+      }
+      dispatch(addMessage(placeholder))
+      return { id, uri, mimeType, name, messageType, mediaType }
+    })
+
+    setTimeout(() => {
+      flashListRef.current?.scrollToEnd({ animated: true })
+    }, 80)
+
+    for (const item of pending) {
+      const patchBase = {
+        id: item.id,
+        dtype: 'member' as const,
+        destination: friendId,
+        source: currentUserId,
+      }
+      let lastProgress = -1
+      try {
+        const uploadResult = await uploadFileWithProgress({
+          file: { uri: item.uri, name: item.name, type: item.mimeType || 'image/jpeg' } as any,
+          token,
+          onProgress: (progress: number) => {
+            const rounded = Math.round(progress / 5) * 5
+            if (rounded === lastProgress) return
+            lastProgress = rounded
+            dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: rounded } }))
+          },
+        })
+
+        dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: 92 } }))
+
+        const shareResult = await createShareFile({
+          body: {
+            fileId: uploadResult.data.fileId,
+            receiverId: friendId,
+          },
+        }).unwrap()
+
+        const fileDataResult = await getSharedFile({
+          sharedId: shareResult.data.sharedId,
+        })
+
+        const fileUrl: string = fileDataResult.data.data.url
+        const mediaType = fileDataResult.data.data.name?.split('.').pop() || item.mediaType
+
+        dispatch(
+          updateMessage({
+            ...patchBase,
+            patch: {
+              uploadStatus: 'done',
+              uploadProgress: 100,
+              media: {
+                thumbnail: fileUrl,
+                hd: fileUrl,
+                original: fileUrl,
+                type: item.messageType,
+                mediaType,
+              },
+            },
+          })
+        )
+
+        sendMessage({
+          id: item.id,
+          destination: friendId,
+          source: currentUserId,
+          dtype: 'member',
+          ctype: 'media',
+          media: {
+            thumbnail: fileUrl,
+            hd: fileUrl,
+            original: fileUrl,
+            type: item.messageType,
+            mediaType,
+          },
+        })
+      } catch (err) {
+        __DEV__ && console.warn('[upload] 单文件上传异常:', err)
+        dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+      }
+    }
+  }, [isConnected, friendId, currentUserId, token, dispatch, sendMessage, createShareFile, getSharedFile])
   const handleSendMessage = useCallback(() => {
     if (!inputText.trim()) {
       Alert.alert('提示', '请输入消息内容')
@@ -167,10 +307,10 @@ export default function ChatScreen() {
 
   const handleMoreAction = (action: string) => {
     console.log('Selected action:', action)
-    // setShowMorePanel(false)
     switch (action) {
       case 'album':
-        Alert.alert('相册', '打开相册功能')
+        // Alert.alert('相册', '打开相册功能')
+        handleImagesAndVideos()
         break
       case 'camera':
         Alert.alert('相机', '打开相机功能')
@@ -210,7 +350,7 @@ export default function ChatScreen() {
           <FlashList
             ref={flashListRef}
             data={messages}
-            extraData={messages.length}
+            extraData={messages}
             keyExtractor={item => item.id}
             renderItem={({ item }) => (
               <MessageBubble

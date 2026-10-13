@@ -1,6 +1,16 @@
-import { createSlice, PayloadAction } from '@reduxjs/toolkit'
+import { createAction, createSlice, PayloadAction } from '@reduxjs/toolkit'
 
 import { WSMessage } from '@/types/message'
+
+export type UpdateMessagePayload = {
+  id: string
+  dtype: string
+  destination: number
+  source: number
+  patch: Partial<WSMessage>
+}
+
+export const updateMessage = createAction<UpdateMessagePayload>('messages/updateMessage')
 
 interface MessagesState {
   // 按对话 ID 存储消息列表，key 格式: "{dtype}_{destinationId}" 如 "member_123"
@@ -82,6 +92,22 @@ const messagesSlice = createSlice({
     clearAllMessages: state => {
       state.conversations = {}
     },
+  },
+  extraReducers: builder => {
+    builder.addCase(updateMessage, (state, action) => {
+      const { id, dtype, destination, source, patch } = action.payload
+      const chatKey = getChatKey(dtype, destination, source)
+      const list = state.conversations[chatKey]
+      if (!list) return
+      const idx = list.findIndex(m => m.id === id)
+      if (idx === -1) return
+      const current = list[idx]
+      list[idx] = {
+        ...current,
+        ...patch,
+        media: patch.media ? { ...current.media, ...patch.media } : current.media,
+      }
+    })
   },
 })
 

@@ -155,7 +155,6 @@ export default function StartScreen() {
       const uploadResult = await uploadImage({
         body: formData,
       })
-      console.log('uploadResult', uploadResult)
       if (uploadResult.data && uploadResult.data.code === 20000) {
         const fileUrl = uploadResult.data.data
 

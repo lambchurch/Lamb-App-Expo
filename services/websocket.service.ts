@@ -64,7 +64,7 @@ class WebSocketService {
       __DEV__ && console.log('[WS] Connected')
       this.reconnectAttempts = 0
       this.statusHandler?.(true)
-      // this.startHeartbeat()
+      this.startHeartbeat()
     }
 
     this.ws.onmessage = event => {
@@ -85,9 +85,9 @@ class WebSocketService {
       this.statusHandler?.(false)
       // 非主动断开时自动重连（code 1000 = 主动正常关闭）
       console.log('event', event)
-      // if (event.code !== 1000) {
-      //   this.scheduleReconnect()
-      // }
+      if (event.code !== 1000) {
+        this.scheduleReconnect()
+      }
     }
 
     this.ws.onerror = event => {

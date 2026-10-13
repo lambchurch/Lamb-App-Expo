@@ -9,6 +9,8 @@ import { SendMessagePayload } from '@/types/message'
 /**
  * WebSocket 连接 Hook
  * 负责建立/断开 WS 连接，并将收到的消息分发到 Redux store
+ * 仅在 useUserInfo 确认 token 有效（isLoginVerify）后才建立连接，
+ * 避免 redux-persist 恢复过期 token 导致 WS 用无效凭证连接
  */
 export default function useWebSocket() {
   const dispatch = useAppDispatch()
@@ -45,11 +47,11 @@ export default function useWebSocket() {
     if (ws.isConnected) {
       setIsConnected(true)
     }
-
-    // 页面卸载时清理回调，避免单例上挂着指向已卸载组件的僵尸回调
+  
     return () => {
       ws.onMessage(null as any)
       ws.onStatusChange(null as any)
+      ws.disconnect()
     }
   }, [token, dispatch])
 

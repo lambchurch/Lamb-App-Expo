@@ -61,8 +61,14 @@ export default function MessageBubble({ message, currentUserId, allMessages }: P
 
       {/* 消息主体 */}
       <View className={`max-w-[70%] mx-3 ${isMine ? 'items-end' : 'items-start'}`}>
-        {/* 气泡 */}
-        <View className={`px-4 py-3 rounded-xl ${isMine ? 'bg-[#1677FF]' : 'bg-[#F5F5F5]'}`}>
+        {/* 气泡：media 类型不展示 padding 和背景色 */}
+        <View
+          className={
+            message.ctype === 'media'
+              ? 'rounded-xl'
+              : `px-4 py-3 rounded-xl ${isMine ? 'bg-[#1677FF]' : 'bg-[#F5F5F5]'}`
+          }
+        >
           {renderContent()}
         </View>
 
