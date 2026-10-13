@@ -106,7 +106,7 @@ export default function ChatScreen() {
     }
 
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.All, // 同时支持图片和视频
+      mediaTypes: ['images', 'videos'],
       allowsMultipleSelection: true, // 支持多选
       quality: 0.7, // 压缩质量
     })
@@ -350,7 +350,7 @@ export default function ChatScreen() {
           <FlashList
             ref={flashListRef}
             data={messages}
-            extraData={messages}
+            extraData={messages.map(m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}`).join('|')}
             keyExtractor={item => item.id}
             renderItem={({ item }) => (
               <MessageBubble

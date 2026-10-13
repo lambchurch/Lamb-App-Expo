@@ -11,6 +11,7 @@ import {
   Dimensions,
   Platform,
   ActivityIndicator,
+  Image as RNImage,
 } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
@@ -68,7 +69,7 @@ function isLocalUri(url?: string) {
 }
 
 function UploadProgressRing({ progress }: { progress: number }) {
-  const size = 48
+  const size = 52
   const stroke = 3
   const radius = (size - stroke) / 2
   const circumference = 2 * Math.PI * radius
@@ -76,16 +77,9 @@ function UploadProgressRing({ progress }: { progress: number }) {
   const offset = circumference * (1 - p / 100)
 
   return (
-    <View style={styles.progressWrap}>
-      <Svg width={size} height={size}>
-        <Circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          stroke="rgba(255,255,255,0.28)"
-          strokeWidth={stroke}
-          fill="none"
-        />
+    <View style={styles.progressWrap} collapsable={false}>
+      <View style={styles.progressTrack} />
+      <Svg width={size} height={size} style={styles.progressSvg} pointerEvents="none">
         <Circle
           cx={size / 2}
           cy={size / 2}
@@ -96,7 +90,6 @@ function UploadProgressRing({ progress }: { progress: number }) {
           strokeDasharray={`${circumference} ${circumference}`}
           strokeDashoffset={offset}
           strokeLinecap="round"
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />
       </Svg>
       <Text style={styles.progressText}>{Math.round(p)}%</Text>
@@ -242,17 +235,13 @@ function VideoPreview({
       <View style={styles.videoModal}>
         <VideoView
           player={player}
-          style={styles.fullscreenVideo}
+          style={[styles.fullscreenVideo, loading && styles.hiddenVideo]}
           contentFit="contain"
-          nativeControls
+          nativeControls={!loading}
           fullscreenOptions={{ enable: true }}
           {...(Platform.OS === 'android' ? { surfaceType: 'textureView' as const } : {})}
         />
-        {loading && !errorMsg && (
-          <View style={styles.centerOverlay} pointerEvents="none">
-            <ActivityIndicator color="#fff" />
-          </View>
-        )}
+        {loading && !errorMsg ? <ActivityIndicator color="#fff" size="large" /> : null}
         {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
         <TouchableOpacity style={styles.closeBtn} onPress={handleClose}>
           <Icons.Ionicons name="close" size={28} color="#fff" />
@@ -411,35 +400,34 @@ export default function MediaMessage({ message }: Props) {
         activeOpacity={uploading ? 1 : 0.7}
         onPress={() => !uploading && !failed && setVisible(true)}
       >
-        <View style={[styles.thumb, { width, height }]}>
-          {!isVideo || isLocalUri(thumbUrl) || isImageUrl(thumbUrl) ? (
+        <View style={[styles.thumbWrap, { width, height }]}>
+          {isLocalUri(thumbUrl) ? (
+            <RNImage
+              source={{ uri: thumbUrl }}
+              style={[styles.thumbImage, { width, height }, (uploading || failed) && styles.thumbDimmed]}
+              resizeMode="cover"
+            />
+          ) : !isVideo || isImageUrl(thumbUrl) ? (
             <Image
               source={{ uri: thumbUrl, headers: imageHeaders }}
-              style={{ width: '100%', height: '100%' }}
+              style={[styles.thumbImage, { width, height }, (uploading || failed) && styles.thumbDimmed]}
               contentFit="cover"
               transition={200}
             />
           ) : (
-            <View style={styles.videoPlaceholder} />
+            <View style={[styles.thumbImage, { width, height, backgroundColor: '#111' }]} />
           )}
-          {isVideo && !uploading && (
-            <View style={styles.playOverlay} pointerEvents="none">
-              <View style={styles.playBtn}>
-                <Icons.Ionicons name="play" size={22} color="#fff" />
-              </View>
+          {isVideo && !uploading && !failed ? (
+            <View style={styles.playBtn} pointerEvents="none">
+              <Icons.Ionicons name="play" size={22} color="#fff" />
             </View>
-          )}
-          {(uploading || failed) && (
-            <View style={styles.uploadMask} pointerEvents="none">
-              {uploading ? (
-                <UploadProgressRing progress={message.uploadProgress ?? 0} />
-              ) : (
-                <View style={styles.playBtn}>
-                  <Icons.Ionicons name="alert" size={22} color="#fff" />
-                </View>
-              )}
+          ) : null}
+          {uploading ? <UploadProgressRing progress={message.uploadProgress ?? 0} /> : null}
+          {failed ? (
+            <View style={styles.playBtn} pointerEvents="none">
+              <Icons.Ionicons name="alert" size={22} color="#fff" />
             </View>
-          )}
+          ) : null}
         </View>
       </TouchableOpacity>
 
@@ -459,20 +447,20 @@ export default function MediaMessage({ message }: Props) {
 }
 
 const styles = StyleSheet.create({
-  thumb: {
+  thumbWrap: {
+    borderRadius: 8,
     overflow: 'hidden',
     backgroundColor: '#111',
-    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  videoPlaceholder: {
-    flex: 1,
-    backgroundColor: '#111',
-  },
-  playOverlay: {
+  thumbImage: {
     position: 'absolute',
-    top: '50%',
-    left: '50%',
-    transform: [{ translateX: -20 }, { translateY: -20 }],
+    top: 0,
+    left: 0,
+  },
+  thumbDimmed: {
+    opacity: 0.45,
   },
   playBtn: {
     width: 40,
@@ -482,22 +470,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  uploadMask: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+  progressWrap: {
+    width: 52,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  progressWrap: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
+  progressTrack: {
+    position: 'absolute',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 3,
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
+  progressSvg: {
+    position: 'absolute',
+    transform: [{ rotate: '-90deg' }],
   },
   progressText: {
-    position: 'absolute',
     color: '#fff',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
   },
   videoModal: {
@@ -507,14 +500,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   fullscreenVideo: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
     width: SCREEN.width,
     height: SCREEN.height,
     backgroundColor: '#000',
   },
-  centerOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-    alignItems: 'center',
+  hiddenVideo: {
+    opacity: 0,
   },
   errorText: {
     position: 'absolute',

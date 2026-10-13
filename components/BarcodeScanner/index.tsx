@@ -99,7 +99,7 @@ const BarcodeScanner = ({ onBarCodeScanned, scanning = true }) => {
 
     // 启动图片选择器
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [4, 3],
       quality: 1,

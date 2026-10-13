@@ -46,7 +46,7 @@ const baseQueryWithInterceptor = retry(
           // 获取当前路由状态
           // 通过route name判断是否已经跳转
           // 防止多次跳转
-          const currentRouteName = NavigationService.getCurrentRoute().name
+          const currentRouteName = NavigationService.getCurrentRoute()?.name
           __DEV__ && console.log('\x1b[33m', new Date(), 'currentRouteName', currentRouteName)
           if (currentRouteName !== 'message' && currentRouteName !== 'login') {
             router.replace('/login')

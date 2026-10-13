@@ -1,4 +1,4 @@
-import { Redirect, router, useNavigationContainerRef, usePathname } from 'expo-router'
+import { router, usePathname } from 'expo-router'
 import { Stack } from 'expo-router/stack'
 import { useEffect } from 'react'
 
@@ -20,13 +20,10 @@ const PUBLIC_ROUTES = [
 const RootNavigator = () => {
   const isVerify = useVerify()
   const pathname = usePathname()
-  const navigationRef = useNavigationContainerRef()
 
   useEffect(() => {
-    if (navigationRef.current) {
-      NavigationService.setTopLevelNavigator(navigationRef.current)
-    }
-  }, [navigationRef])
+    NavigationService.setCurrentPath(pathname)
+  }, [pathname])
 
   // 路由守卫：检查登录状态
   useEffect(() => {
@@ -37,7 +34,7 @@ const RootNavigator = () => {
       )
 
       // 如果不在白名单中，重定向到登录页
-      if (!isPublicRoute && navigationRef.isReady()) {
+      if (!isPublicRoute) {
         router.replace('/login')
       }
     }

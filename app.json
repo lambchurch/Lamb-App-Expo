@@ -9,11 +9,6 @@
     "experiments": {
       "tsconfigPaths": true
     },
-    "splash": {
-      "image": "./assets/splash.jpg",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -54,9 +49,18 @@
           "recordAudioAndroid": true
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.jpg",
+          "backgroundColor": "#ffffff",
+          "resizeMode": "contain",
+          "enableFullScreenImage_legacy": true
+        }
+      ],
+      "expo-font"
     ],
-    "newArchEnabled": true,
     "extra": {
       "router": {},
       "eas": {

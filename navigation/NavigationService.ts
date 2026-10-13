@@ -1,39 +1,25 @@
-import { CommonActions, RouteProp } from '@react-navigation/native'
+/** 非 React 模块（如 API 拦截器）读取当前路由，避免依赖 @react-navigation/native */
 
-let _navigator = null
+let currentPath = ''
 
-function setTopLevelNavigator(navigatorRef) {
-  _navigator = navigatorRef
+function setCurrentPath(pathname: string) {
+  currentPath = pathname || ''
 }
 
-function navigate(routeName, params?) {
-  if (_navigator) {
-    _navigator.dispatch(
-      CommonActions.navigate({
-        name: routeName,
-        params,
-      })
-    )
-  }
-}
-
-function reset(params: { index: number; routes: { name: string; params?: object }[] }) {
-  if (_navigator) {
-    _navigator.dispatch(CommonActions.reset(params))
-  }
-}
-
-function getRootState() {
-  return _navigator?.getRootState()
-}
 function getCurrentRoute() {
-  return _navigator?.getCurrentRoute()
+  const segments = currentPath.split('/').filter(Boolean)
+  return {
+    name: segments[segments.length - 1] || currentPath || '',
+    path: currentPath,
+  }
+}
+
+function getCurrentPath() {
+  return currentPath
 }
 
 export default {
-  navigate,
-  reset,
-  getRootState,
+  setCurrentPath,
   getCurrentRoute,
-  setTopLevelNavigator,
+  getCurrentPath,
 }

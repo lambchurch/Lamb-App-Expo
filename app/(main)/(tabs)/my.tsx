@@ -119,7 +119,7 @@ export default function StartScreen() {
       }
 
       result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.5, // 0~1，降低质量减小文件体积
@@ -134,7 +134,7 @@ export default function StartScreen() {
       }
 
       result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.5, // 0~1，降低质量减小文件体积
