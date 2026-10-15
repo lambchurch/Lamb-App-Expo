@@ -3,7 +3,7 @@ import { Link, Stack, useRouter } from 'expo-router'
 import md5 from 'md5'
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
-import { Text, View, Image } from 'react-native'
+import { Text, View, Image, Platform } from 'react-native'
 
 import {
   LoginBtn,
@@ -94,6 +94,11 @@ export default function LoginScreen() {
               placeholder="请输入手机号码"
               name="mobile"
               control={control}
+              keyboardType={Platform.OS === 'ios' ? 'ascii-capable' : 'visible-password'}
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              textContentType="telephoneNumber"
             />
 
             <TextField

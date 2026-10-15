@@ -5,6 +5,7 @@ import { useState } from 'react'
 import {
   Image,
   TouchableOpacity,
+  Pressable,
   View,
   Text,
   TextInput,
@@ -14,7 +15,7 @@ import {
 
 import { LoginBtn, ShowWrapper, RouterbackButton } from '@/components'
 import Icons from '@/components/common/Icons'
-import { screenOptionsHasTitleBack } from '@/utils'
+import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 
 export default function FriendDetail() {
   const router = useRouter()
@@ -51,34 +52,25 @@ export default function FriendDetail() {
       },
     })
   }
+  const headerRightButtons = (
+    <View className="flex flex-row items-center space-x-4">
+      <Pressable onPress={() => {}} hitSlop={8}>
+        <Image style={{ width: 24, height: 24 }} source={require('@/assets/icons/sc.png')} />
+      </Pressable>
+      <Pressable onPress={goToFriendSetting} hitSlop={8}>
+        <Image style={{ width: 24, height: 24 }} source={require('@/assets/icons/setting.png')} />
+      </Pressable>
+    </View>
+  )
+
   return (
     <>
       <Stack.Screen
         options={{
           ...screenOptionsHasTitleBack,
           title: '',
-          headerRight: () => (
-            <View className="flex flex-row items-center space-x-4">
-              <TouchableOpacity onPress={() => {}}>
-                <Image
-                  className=""
-                  style={{ width: 24, height: 24 }}
-                  source={require('@/assets/icons/sc.png')}
-                />
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => {
-                  goToFriendSetting()
-                }}
-              >
-                <Image
-                  className=""
-                  style={{ width: 24, height: 24 }}
-                  source={require('@/assets/icons/setting.png')}
-                />
-              </TouchableOpacity>
-            </View>
-          ),
+          headerRight: () => headerRightButtons,
+          unstable_headerRightItems: () => plainHeaderItems(headerRightButtons),
         }}
       />
       <ScrollView className="bg-[#fafbfc]">

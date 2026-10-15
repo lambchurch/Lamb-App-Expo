@@ -4,6 +4,7 @@ import { useState, useRef, useMemo, useCallback, useEffect } from 'react'
 import {
   Image,
   TouchableOpacity,
+  Pressable,
   View,
   Text,
   TextInput,
@@ -24,7 +25,7 @@ import useWebSocket from '@/hooks/useWebSocket'
 import { useGetMessagesQuery } from '@/services/message.service'
 import { getChatKey, addMessage, updateMessage, clearAllMessages } from '@/store/slices/messages.slice'
 import { WSMessage, SendMessagePayload } from '@/types/message'
-import { screenOptionsHasTitleBack } from '@/utils'
+import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 import 'react-native-get-random-values'
 import * as ImagePicker from 'expo-image-picker'
 import {
@@ -327,17 +328,20 @@ export default function ChatScreen() {
     }
   }
 
+  const moreButton = (
+    <Pressable className="mr-4" onPress={() => {}} hitSlop={12}>
+      <Icons.Ionicons name="ellipsis-horizontal" size={24} color="#000" />
+    </Pressable>
+  )
+
   return (
     <>
       <Stack.Screen
         options={{
           ...screenOptionsHasTitleBack,
           title: friendInfo.displayName,
-          headerRight: () => (
-            <TouchableOpacity className="mr-4" onPress={() => {}}>
-              <Icons.Ionicons name="ellipsis-horizontal" size={24} color="#000" />
-            </TouchableOpacity>
-          ),
+          headerRight: () => moreButton,
+          unstable_headerRightItems: () => plainHeaderItems(moreButton),
         }}
       />
 

@@ -42,7 +42,9 @@ export default function StartScreen() {
     {
       icon: fluentPeople,
       text: '发起群聊',
-      onPress: () => {},
+      onPress: () => {
+        router.push('/createGroup')
+      },
     },
     {
       icon: ionPeople,

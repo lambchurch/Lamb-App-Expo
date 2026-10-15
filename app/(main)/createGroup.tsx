@@ -1,0 +1,329 @@
+import { FlashList } from '@shopify/flash-list'
+import { Stack, useRouter } from 'expo-router'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native'
+
+import { Icons } from '@/components'
+import { useVerify } from '@/hooks'
+import { useGetFriendsListQuery, useGetGroupListQuery,useCreateGroupMutation,useInviteToGroupMutation} from '@/services'
+import { getFirstLetter, plainHeaderItems, screenOptionsHasTitle } from '@/utils'
+
+type SelectedUser = {
+  id: number
+  name: string
+  avatar: string
+}
+
+function toUser(friend: any): SelectedUser {
+  const user = friend?.contactee || friend
+  return {
+    id: Number(user?.id),
+    name: user?.displayName || user?.nickname || '未知好友',
+    avatar: user?.avatar || '',
+  }
+}
+
+function CheckCircle({ checked }: { checked: boolean }) {
+  return (
+    <View
+      className={`items-center justify-center rounded-full ${checked ? 'bg-[#1677FF] border-[#1677FF]' : 'border-[#C7C7CC]'}`}
+      style={{ width: 22, height: 22, borderWidth: 1.5 }}
+    >
+      {checked ? <Icons.Ionicons name="checkmark" size={14} color="#fff" /> : null}
+    </View>
+  )
+}
+
+export default function CreateGroupScreen() {
+  const router = useRouter()
+  const isVerify = useVerify()
+  const flashListRef = useRef<FlashList<any>>(null)
+  const avatarScrollRef = useRef<ScrollView>(null)
+  const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState<SelectedUser[]>([])
+
+  const { data: friendData } = useGetFriendsListQuery(undefined, { skip: !isVerify })
+  const [createGroup, { data: createGroupData }] = useCreateGroupMutation()
+  const [inviteToGroup, { data: inviteToGroupData }] = useInviteToGroupMutation()
+  // const { data: groupData } = useGetGroupListQuery(undefined, { skip: !isVerify })
+
+  const friends: SelectedUser[] = useMemo(() => {
+    if (!friendData?.data || !Array.isArray(friendData.data)) return []
+    return friendData.data.map(toUser).filter(item => item.id)
+  }, [friendData])
+
+  const selectedIds = useMemo(() => new Set(selected.map(item => item.id)), [selected])
+  const extraData = useMemo(() => selected.map(item => item.id).join(','), [selected])
+
+  const visibleFriends = useMemo(() => {
+    const keyword = search.trim().toLowerCase()
+    if (!keyword) return friends
+    return friends.filter(item => item.name.toLowerCase().includes(keyword))
+  }, [friends, search])
+
+  const groupedFriends = useMemo(() => {
+    const groups: Record<string, SelectedUser[]> = {}
+    visibleFriends.forEach(friend => {
+      const letter = getFirstLetter(friend.name)
+      if (!groups[letter]) groups[letter] = []
+      groups[letter].push(friend)
+    })
+    return Object.keys(groups)
+      .sort()
+      .map(title => ({
+        title,
+        data: groups[title].sort((a, b) => a.name.localeCompare(b.name)),
+      }))
+  }, [visibleFriends])
+
+  const { flatListData, groupIndexMap } = useMemo(() => {
+    const flatData: any[] = []
+    const indexMap: Record<string, number> = {}
+    let currentIndex = 0
+
+    groupedFriends.forEach(group => {
+      indexMap[group.title] = currentIndex
+      flatData.push({ type: 'header', title: group.title })
+      currentIndex++
+      group.data.forEach(friend => {
+        flatData.push({ type: 'item', data: friend })
+        currentIndex++
+      })
+    })
+
+    return { flatListData: flatData, groupIndexMap: indexMap }
+  }, [groupedFriends])
+
+  useEffect(() => {
+    if (selected.length > 0) {
+      avatarScrollRef.current?.scrollToEnd({ animated: true })
+    }
+  }, [selected.length])
+
+  const toggleUser = (user: SelectedUser) => {
+    setSelected(prev => {
+      if (prev.some(item => item.id === user.id)) {
+        return prev.filter(item => item.id !== user.id)
+      }
+      return [...prev, user]
+    })
+  }
+
+  const scrollToGroup = (letter: string) => {
+    const index = groupIndexMap[letter]
+    if (index === undefined) return
+    flashListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 })
+  }
+
+  const handleComplete = () => {
+    if (selected.length === 0) return
+    if (selected.length === 1) {
+      const user = selected[0]
+      router.replace({
+        pathname: `/chats/friends/${user.id}`,
+        params: { displayName: user.name, avatar: user.avatar },
+      })
+      return
+    }
+    // createGroup({
+    //   body: {
+    //     name: '新群聊',
+    //     public:true,
+    //   },
+    // }).then(res => {
+    //   console.log("res.data.data",res.data.data)
+    // })
+    Alert.alert('发起群聊', `已选择 ${selected.length} 位好友`)
+  }
+
+  const handlePickExistingGroup = () => {
+    const groups = Array.isArray(groupData?.data) ? groupData.data : []
+    if (!groups.length) {
+      Alert.alert('提示', '暂无已有群聊')
+      return
+    }
+    Alert.alert(
+      '选择一个已有的群',
+      groups
+        .slice(0, 8)
+        .map((item: any) => item.name || '未命名群聊')
+        .join('\n')
+    )
+  }
+
+  const indexLetters = groupedFriends.map(group => group.title)
+  const canComplete = selected.length > 0
+  const cancelButton = (
+    <Pressable onPress={() => router.back()} hitSlop={12}>
+      <Text className="text-base text-black">取消</Text>
+    </Pressable>
+  )
+  const completeButton = (
+    <Pressable
+      disabled={!canComplete}
+      onPress={handleComplete}
+      className={canComplete ? 'bg-[#1677FF] px-3 py-1 rounded-md' : 'px-1 py-1'}
+    >
+      <Text className={canComplete ? 'text-white text-sm font-medium' : 'text-[#C7C7CC] text-base'}>
+        {canComplete ? `完成 (${selected.length})` : '完成'}
+      </Text>
+    </Pressable>
+  )
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          ...screenOptionsHasTitle,
+          title: '发起群聊',
+          headerLeft: () => cancelButton,
+          headerRight: () => completeButton,
+          unstable_headerLeftItems: () => plainHeaderItems(cancelButton),
+          unstable_headerRightItems: () => plainHeaderItems(completeButton),
+        }}
+      />
+
+      <KeyboardAvoidingView
+        className="flex-1 bg-white"
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View className="px-4 py-2 bg-white">
+          <View className="flex-row items-center rounded-lg bg-zinc-200/80 px-2 min-h-[40px]">
+            {selected.length > 0 ? (
+              <ScrollView
+                ref={avatarScrollRef}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ flexGrow: 0, flexShrink: 1 }}
+                contentContainerStyle={{ flexGrow: 0, alignItems: 'center', paddingVertical: 4 }}
+              >
+                {selected.map(user => (
+                  <TouchableOpacity key={user.id} onPress={() => toggleUser(user)} className="mr-2">
+                    <Image
+                      className="rounded-lg"
+                      style={{ width: 36, height: 36 }}
+                      quality={0.5}
+                      source={
+                        user.avatar
+                          ? { uri: user.avatar }
+                          : require('@/assets/images/friends.png')
+                      }
+                    />
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            ) : (
+              <View className="pr-1">
+                <Icons.EvilIcons name="search" size={24} color="#b5bec4" />
+              </View>
+            )}
+            <TextInput
+              className="flex-1 py-1 text-left"
+              placeholder="搜索"
+              placeholderTextColor="#9CA3AF"
+              value={search}
+              onChangeText={setSearch}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+            />
+            {search.length > 0 && (
+              <Pressable className="p-2" onPress={() => setSearch('')}>
+                <Icons.AntDesign name="close" size={14} className="icon text-gray-500" />
+              </Pressable>
+            )}
+          </View>
+        </View>
+
+        <View className="flex-1 bg-[#fafbfc]">
+          <FlashList
+            ref={flashListRef}
+            data={flatListData}
+            extraData={extraData}
+            estimatedItemSize={56}
+            // ListHeaderComponent={
+            //   search.trim() ? null : (
+            //     <View className="bg-white">
+            //       <TouchableOpacity
+            //         className="flex-row items-center px-4 bg-white"
+            //         onPress={handlePickExistingGroup}
+            //       >
+            //         <View className="flex-1 h-14 flex-row items-center border-b border-[#000]/5">
+            //           <Text className="text-base text-[#333]">选择一个已有的群</Text>
+            //         </View>
+            //         <Icons.Entypo name="chevron-right" size={18} color="#C7C7CC" />
+            //       </TouchableOpacity>
+            //       <View className="bg-[#fafbfc] px-4 py-2">
+            //         <Text className="text-xs text-[#737373] font-medium">创建新群聊</Text>
+            //       </View>
+            //     </View>
+            //   )
+            // }
+            renderItem={({ item }) => {
+              if (item.type === 'header') {
+                return (
+                  <View className="bg-[#fafbfc] px-4 py-2">
+                    <Text className="text-xs text-[#737373] font-medium">{item.title}</Text>
+                  </View>
+                )
+              }
+              const user: SelectedUser = item.data
+              const checked = selectedIds.has(user.id)
+              return (
+                <TouchableOpacity
+                  className="flex-row items-center px-4 bg-white"
+                  onPress={() => toggleUser(user)}
+                  activeOpacity={0.7}
+                >
+                  <CheckCircle checked={checked} />
+                  <Image
+                    className="rounded-lg ml-3 my-2"
+                    style={{ width: 40, height: 40 }}
+                    quality={0.5}
+                    source={
+                      user.avatar ? { uri: user.avatar } : require('@/assets/images/friends.png')
+                    }
+                  />
+                  <View className="flex-1 h-14 flex-row items-center ml-3 border-b border-[#000]/5">
+                    <Text className="text-base text-[#333]" numberOfLines={1}>
+                      {user.name}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              )
+            }}
+            ListEmptyComponent={
+              <View className="items-center py-16">
+                <Text className="text-sm text-[#999]">{search.trim() ? '没有找到好友' : '暂无好友'}</Text>
+              </View>
+            }
+          />
+          {indexLetters.length > 0 && (
+            <View className="absolute right-1 top-1/2 -translate-y-1/2 items-center">
+              {indexLetters.map(letter => (
+                <TouchableOpacity
+                  key={letter}
+                  className="px-1 py-0.5"
+                  onPress={() => scrollToGroup(letter)}
+                >
+                  <Text className="text-[10px] text-[#1677FF] font-medium">{letter}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </>
+  )
+}

@@ -6,6 +6,7 @@ import { useState, useMemo } from 'react'
 import {
   Image,
   TouchableOpacity,
+  Pressable,
   View,
   Text,
   ScrollView,
@@ -16,7 +17,7 @@ import {
 import { ShowWrapper } from '@/components'
 import { useVerify } from '@/hooks'
 import { useGetGroupDetailQuery } from '@/services'
-import { screenOptionsHasTitleBack } from '@/utils'
+import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 
 export default function GroupDetail() {
   const router = useRouter()
@@ -77,26 +78,24 @@ export default function GroupDetail() {
     //   })
     // }
   }
+  const settingButton = (
+    <Pressable
+      onPress={() => {}}
+      hitSlop={12}
+      style={{ width: 30, height: 30, justifyContent: 'center', alignItems: 'center' }}
+    >
+      <Image style={{ width: 24, height: 24 }} source={require('@/assets/icons/setting.png')} />
+    </Pressable>
+  )
+
   return (
     <>
       <Stack.Screen
         options={{
           ...screenOptionsHasTitleBack,
           title: '',
-          headerRight: () => (
-            <View className="">
-              <TouchableOpacity
-                onPress={() => {}}
-                style={{ width: 30, height: 30, justifyContent: 'center', alignItems: 'center' }}
-              >
-                <Image
-                  className=""
-                  style={{ width: 24, height: 24 }}
-                  source={require('@/assets/icons/setting.png')}
-                />
-              </TouchableOpacity>
-            </View>
-          ),
+          headerRight: () => settingButton,
+          unstable_headerRightItems: () => plainHeaderItems(settingButton),
         }}
       />
       <ScrollView className="bg-[#fafbfc]">

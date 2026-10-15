@@ -1,10 +1,23 @@
-import { RouterbackButton } from '@/components/index'
+import { RouterbackButton, headerBackButtonItems } from '@/components/index'
+
+/** iOS 26 导航栏自定义按钮去掉玻璃底 */
+export function plainHeaderItems(element) {
+  return [
+    {
+      type: 'custom',
+      hidesSharedBackground: true,
+      element,
+    },
+  ]
+}
+
 export const screenDefaultOptions = {
   title: '',
   headerBackVisible: false,
   headerTintColor: '#000',
   headerShadowVisible: false,
   headerLeft: () => <RouterbackButton />,
+  unstable_headerLeftItems: () => headerBackButtonItems(true),
 }
 export const screenOptionsNoTitle = {
   title: '',
@@ -30,4 +43,5 @@ export const screenOptionsHasTitleBack = {
     fontSize: 20, // 字号
   },
   headerLeft: () => <RouterbackButton isText={false} />,
+  unstable_headerLeftItems: () => headerBackButtonItems(false),
 }

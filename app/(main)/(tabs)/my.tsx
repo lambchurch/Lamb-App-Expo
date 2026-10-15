@@ -6,6 +6,7 @@ import { SubmitHandler, useForm } from 'react-hook-form'
 import {
   Image,
   TouchableOpacity,
+  Pressable,
   View,
   Text,
   ScrollView,
@@ -26,7 +27,7 @@ import { useAppDispatch, useUserInfo } from '@/hooks'
 import { useEditUserMutation } from '@/services'
 import { useUploadAvatarMutation, useUploadFileMutation } from '@/services/file.service'
 import { userLogout } from '@/store'
-import { screenOptionsHasTitle } from '@/utils'
+import { screenOptionsHasTitle, plainHeaderItems } from '@/utils'
 export default function StartScreen() {
   const router = useRouter()
   const { userInfo, isVerify, isLoading: userloading } = useUserInfo()
@@ -166,6 +167,11 @@ export default function StartScreen() {
       }
     }
   }
+  const qrButton = (
+    <Pressable className="mr-4" onPress={() => router.push('/qrPage')} hitSlop={12}>
+      <Image source={require('@/assets/icons/icon_app.png')} style={{ width: 24, height: 24 }} />
+    </Pressable>
+  )
   return (
     <>
       <Stack.Screen
@@ -173,19 +179,8 @@ export default function StartScreen() {
           ...screenOptionsHasTitle,
           title: '我的',
           headerTitle: () => null,
-          headerRight: () => (
-            <TouchableOpacity
-              className="mr-4"
-              onPress={() => {
-                router.push('/qrPage')
-              }}
-            >
-              <Image
-                source={require('@/assets/icons/icon_app.png')}
-                style={{ width: 24, height: 24 }}
-              />
-            </TouchableOpacity>
-          ),
+          headerRight: () => qrButton,
+          unstable_headerRightItems: () => plainHeaderItems(qrButton),
         }}
       />
       <ScrollView className="bg-[#fafbfc]">

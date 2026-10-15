@@ -24,8 +24,24 @@ export const groupApiSlice = apiSlice.injectEndpoints({
       }),
       invalidatesTags: ['GroupDetail'],
     }),
+    createGroup: builder.mutation({
+      query: ({ body }) => ({
+        url: '/api/im/member/groups/new',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Group'],
+    }),
+    inviteToGroup: builder.mutation({
+      query: ({ body }) => ({
+        url: '/api/im/member/groups/invite',
+        method: 'POST',
+        body,
+      }),
+  
+    }),
   }),
 })
 
-export const { useGetGroupListQuery, useGetGroupDetailQuery, useUpdateGroupDetailMutation } =
+export const { useGetGroupListQuery, useGetGroupDetailQuery, useUpdateGroupDetailMutation, useCreateGroupMutation, useInviteToGroupMutation} =
   groupApiSlice

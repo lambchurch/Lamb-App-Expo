@@ -22,7 +22,7 @@ export { default as WithAddressModal } from './common/WithAddressModal'
 export { default as Combobox } from './common/Combobox'
 export { default as PhoneInputField } from './common/PhoneInputField'
 export { default as CheckBoxField } from './common/CheckBoxField'
-export { default as RouterbackButton } from './common/RouterbackButton'
+export { default as RouterbackButton, headerBackButtonItems } from './common/RouterbackButton'
 export { default as Paragraph } from './common/Paragraph'
 export * from './common/Buttons'
 

@@ -2,10 +2,10 @@ import { FlashList } from '@shopify/flash-list'
 import dayjs from 'dayjs'
 import { Stack, useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Image, TouchableOpacity, View, Text, SectionList } from 'react-native'
+import { Image, TouchableOpacity, Pressable, View, Text, SectionList } from 'react-native'
 
 import { useAddFriendsInfo } from '@/hooks'
-import { screenOptionsHasTitleBack, getFirstLetter } from '@/utils'
+import { screenOptionsHasTitleBack, getFirstLetter, plainHeaderItems } from '@/utils'
 
 export default function AddFriendsList() {
   const router = useRouter()
@@ -143,23 +143,20 @@ export default function AddFriendsList() {
     }
   }
 
+  const addFriendButton = (
+    <Pressable onPress={() => router.push('/addFriendSearch')} hitSlop={12}>
+      <Text className="text-[#000]">添加好友</Text>
+    </Pressable>
+  )
+
   return (
     <>
       <Stack.Screen
         options={{
           ...screenOptionsHasTitleBack,
           title: '新的好友',
-          headerRight: () => (
-            <View className="flex flex-row items-center">
-              <TouchableOpacity
-                onPress={() => {
-                  router.push(`/addFriendSearch`)
-                }}
-              >
-                <Text className="text-[#000]">添加好友</Text>
-              </TouchableOpacity>
-            </View>
-          ),
+          headerRight: () => addFriendButton,
+          unstable_headerRightItems: () => plainHeaderItems(addFriendButton),
         }}
       />
       <View style={{ flex: 1, paddingTop: 10 }} className="bg-white">

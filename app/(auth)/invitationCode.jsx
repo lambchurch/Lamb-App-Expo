@@ -5,13 +5,14 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  Pressable,
   KeyboardAvoidingView,
   Platform,
   Alert,
 } from 'react-native'
 
 import { RouterbackButton, Icons } from '@/components'
-import { screenDefaultOptions } from '@/utils'
+import { plainHeaderItems, screenDefaultOptions } from '@/utils'
 
 export default function InvitationCodeScreen() {
   const router = useRouter()
@@ -89,18 +90,21 @@ export default function InvitationCodeScreen() {
     router.replace('/login')
   }
 
+  const skipButton = (
+    <Pressable onPress={handleSkip} hitSlop={12}>
+      <Text className="text-black" style={{ fontSize: 20 }}>
+        跳过
+      </Text>
+    </Pressable>
+  )
+
   return (
     <>
       <Stack.Screen
         options={{
           ...screenDefaultOptions,
-          headerRight: () => (
-            <TouchableOpacity onPress={handleSkip}>
-              <Text className="text-black" style={{ fontSize: 20 }}>
-                跳过
-              </Text>
-            </TouchableOpacity>
-          ),
+          headerRight: () => skipButton,
+          unstable_headerRightItems: () => plainHeaderItems(skipButton),
         }}
       />
 
