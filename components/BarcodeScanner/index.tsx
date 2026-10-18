@@ -1,4 +1,5 @@
 import { CameraView, Camera } from 'expo-camera'
+import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import { useRouter } from 'expo-router'
 import React, { useState, useEffect, useRef } from 'react'
@@ -7,7 +8,6 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  Image,
   Animated,
   Alert,
   Dimensions,

@@ -11,7 +11,6 @@ import {
   Dimensions,
   Platform,
   ActivityIndicator,
-  Image as RNImage,
 } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
@@ -401,17 +400,12 @@ export default function MediaMessage({ message }: Props) {
         onPress={() => !uploading && !failed && setVisible(true)}
       >
         <View style={[styles.thumbWrap, { width, height }]}>
-          {isLocalUri(thumbUrl) ? (
-            <RNImage
-              source={{ uri: thumbUrl }}
-              style={[styles.thumbImage, { width, height }, (uploading || failed) && styles.thumbDimmed]}
-              resizeMode="cover"
-            />
-          ) : !isVideo || isImageUrl(thumbUrl) ? (
+          {isLocalUri(thumbUrl) || !isVideo || isImageUrl(thumbUrl) ? (
             <Image
               source={{ uri: thumbUrl, headers: imageHeaders }}
               style={[styles.thumbImage, { width, height }, (uploading || failed) && styles.thumbDimmed]}
               contentFit="cover"
+              cachePolicy="memory-disk"
               transition={200}
             />
           ) : (

@@ -1,6 +1,6 @@
 import { FontAwesome, Entypo, MaterialIcons, Feather } from '@expo/vector-icons'
+import { Image } from 'expo-image'
 import { Tabs } from 'expo-router'
-import { Image } from 'react-native'
 
 export default function TabsLayout() {
   return (

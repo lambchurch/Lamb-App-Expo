@@ -1,10 +1,9 @@
 import { FlashList } from '@shopify/flash-list'
+import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
-import _ from 'lodash'
-import { useState, useMemo } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
-  Image,
   TouchableOpacity,
   Pressable,
   View,
@@ -14,18 +13,21 @@ import {
   Dimensions,
 } from 'react-native'
 
-import { ShowWrapper } from '@/components'
+import { HandleResponse, ShowWrapper } from '@/components'
 import { useVerify } from '@/hooks'
-import { useGetGroupDetailQuery } from '@/services'
+import { useGetGroupDetailQuery, useUpdateGroupDetailMutation,useInviteToGroupMutation} from '@/services'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 
 export default function GroupDetail() {
   const router = useRouter()
   const [isShowRemark, setIsShowRemark] = useState(false)
   const [remark, setRemark] = useState('')
+  const [isShowNoticeEdit, setIsShowNoticeEdit] = useState(false)
+  const [notice, setNotice] = useState('')
+  const editingNameRef = useRef(false)
+  const editingNoticeRef = useRef(false)
   const [isNotice, setIsNotice] = useState(true)
   const [videoList, setVideoList] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}])
-  const [memberList, setMemberList] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}])
   const { id: groupId } = useLocalSearchParams()
   const isVerify = useVerify()
   const {
@@ -42,41 +44,76 @@ export default function GroupDetail() {
       skip: !isVerify, //没有验证则不发送请求
     }
   )
-  console.log('groupDetail', groupDetail)
-  const memberLists = useMemo(() => {
-    const data = _.cloneDeep(memberList)
-    if (data.length - 1 >= 9) {
-      return data.slice(0, 10)
-    } else {
-      data.push({})
-      return data
-    }
-  }, [memberList])
+  const [
+    updateGroupDetail,
+    {
+      data: updateData,
+      isSuccess: isUpdateSuccess,
+      isError: isUpdateError,
+      error: updateError,
+    },
+  ] = useUpdateGroupDetailMutation()
   const groupDetailData = useMemo(() => {
     if (isSuccess && groupDetail) {
-      return groupDetail.data.data
+      return groupDetail.data
     }
     return {}
   }, [isSuccess, groupDetail])
-  const remarkChange = () => {
-    setIsShowRemark(!isShowRemark)
-  }
+  const memberLists = useMemo(() => {
+    const participants = Array.isArray(groupDetailData?.participants)
+      ? groupDetailData.participants
+      : []
+    const shown = participants.slice(0, 7)
+    return [...shown, { isInvite: true }]
+  }, [groupDetailData])
+  console.log('groupDetailData', groupDetailData)
   const { width: screenWidth } = Dimensions.get('window')
   // 计算每个盒子的尺寸（考虑间距）
   const ITEM_MARGIN = 4
   const ITEM_SIZE = (screenWidth - ITEM_MARGIN * 4) / 3 // (屏幕宽度 - 总间距) / 3
   const ITEM_MARGIN_SIX = 5
   const ITEM_SIZE_SIX = (screenWidth - ITEM_MARGIN_SIX * 4) / 6
-  // name
-  const submitHander = data => {
-    // if (userInfo.displayName !== data.displayName) {
-    //   editUser({
-    //     body: {
-    //       displayName: data.displayName,
-    //       avatar: userInfo.avatar,
-    //     },
-    //   })
-    // }
+  const startEditName = () => {
+    setRemark(groupDetailData?.name || '')
+    editingNameRef.current = true
+    setIsShowRemark(true)
+  }
+  const submitGroupDetail = fields => {
+    const formData = new FormData()
+    Object.entries(fields).forEach(([key, value]) => {
+      if (value === undefined || value === null) return
+      formData.append(key, String(value))
+    })
+    return updateGroupDetail({ body: formData })
+  }
+  const saveGroupName = () => {
+    if (!editingNameRef.current) return
+    editingNameRef.current = false
+    setIsShowRemark(false)
+    const name = remark.trim()
+    // 不传或空字符串表示不修改群名
+    if (!name || name === (groupDetailData?.name || '')) return
+    submitGroupDetail({
+      id: String(groupId),
+      name,
+    })
+  }
+  const startEditNotice = () => {
+    setNotice(groupDetailData?.notices || '')
+    editingNoticeRef.current = true
+    setIsShowNoticeEdit(true)
+  }
+  const saveGroupNotice = () => {
+    if (!editingNoticeRef.current) return
+    editingNoticeRef.current = false
+    setIsShowNoticeEdit(false)
+    const notices = notice.trim()
+    // 空字符串表示清空群公告
+    if (notices === (groupDetailData?.notices || '')) return
+    submitGroupDetail({
+      id: String(groupId),
+      notices,
+    })
   }
   const settingButton = (
     <Pressable
@@ -114,24 +151,20 @@ export default function GroupDetail() {
             {isShowRemark && (
               <TextInput
                 placeholder="请输入群聊名称"
-                value={remark} // 绑定状态值
-                onChangeText={setRemark} // 设置值改变时的回调
+                value={remark}
+                onChangeText={setRemark}
                 style={{
                   minWidth: 120,
                   fontSize: 18,
                   height: 40,
                 }}
-                onSubmitEditing={() => {
-                  // 用户按下回车键时的处理
-                  setIsShowRemark(false) // 可以隐藏输入框
-                  submitHander({ name: remark })
-                }}
-                autoFocus // 自动获取焦点
-                onBlur={() => setIsShowRemark(false)} // 失去焦点时隐藏
+                onSubmitEditing={saveGroupName}
+                autoFocus
+                onBlur={saveGroupName}
               />
             )}
             {!isShowRemark && (
-              <TouchableOpacity onPress={() => setIsShowRemark(true)}>
+              <TouchableOpacity onPress={startEditName}>
                 <Image
                   style={{ width: 19, height: 15, tintColor: '#0F1828' }}
                   source={require('@/assets/icons/user-edit.png')}
@@ -142,7 +175,7 @@ export default function GroupDetail() {
         </View>
         <View className=" bg-white my-2 py-2">
           <View className="flex-row items-stretch justify-between w-full px-4 mb-2">
-            <Text className="text-base ">群成员（999）</Text>
+            <Text className="text-base ">群成员（{groupDetailData?.participants?.length}）</Text>
             <TouchableOpacity
               onPress={() => {
                 router.push('/groupDetail/groupAllFriends/' + groupId)
@@ -153,7 +186,7 @@ export default function GroupDetail() {
           </View>
           <View className="flex-row items-center  w-full flex-wrap px-3">
             {memberLists.map((item, index) => {
-              if (index === memberLists.length - 1) {
+              if (item.isInvite) {
                 return (
                   <TouchableOpacity
                     style={{
@@ -161,8 +194,13 @@ export default function GroupDetail() {
                       height: ITEM_SIZE_SIX + 15,
                       margin: ITEM_MARGIN_SIX, // 每个边距的一半，实现均匀间距
                     }}
-                    key={index}
-                    onPress={() => {}}
+                    key="invite"
+                    onPress={() => {
+                      router.push({
+                        pathname: '/createGroup',
+                        params: { groupId: String(groupId) },
+                      })
+                    }}
                   >
                     <View
                       className="flex items-center justify-center bg-[#F5F5F5] rounded-xl"
@@ -173,10 +211,13 @@ export default function GroupDetail() {
                         source={require('@/assets/icons/add.png')}
                       />
                     </View>
-                    <Text className="text-xs text-[#313131]">邀请好友</Text>
+                    <Text className="text-xs text-[#313131] text-center">邀请好友</Text>
                   </TouchableOpacity>
                 )
               }
+              const member = item?.contactee || item?.user || item
+              const memberName = member?.displayName || member?.nickname || '群成员'
+              const memberAvatar = member?.avatar
               return (
                 <TouchableOpacity
                   style={{
@@ -184,16 +225,24 @@ export default function GroupDetail() {
                     height: ITEM_SIZE_SIX + 15,
                     margin: ITEM_MARGIN_SIX, // 每个边距的一半，实现均匀间距
                   }}
-                  key={index}
+                  key={member?.id ?? index}
                   onPress={() => {}}
                 >
                   <View className="flex items-center justify-center">
                     <Image
                       style={{ width: ITEM_SIZE_SIX, height: ITEM_SIZE_SIX, marginBottom: 1 }}
-                      source={require('@/assets/images/friends.png')}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      source={
+                        memberAvatar
+                          ? { uri: memberAvatar, width: 120, height: 120 }
+                          : require('@/assets/images/friends.png')
+                      }
                       className="rounded-xl"
                     />
-                    <Text className="text-xs text-[#313131]">群成员</Text>
+                    <Text className="text-xs text-[#313131]" numberOfLines={1}>
+                      {memberName}
+                    </Text>
                   </View>
                 </TouchableOpacity>
               )
@@ -246,45 +295,31 @@ export default function GroupDetail() {
         <View className="bg-white my-2">
           <View className="flex-row items-stretch justify-between w-full px-4 mb-2 pt-2">
             <Text className="text-base font-medium">群公告</Text>
-            <TouchableOpacity onPress={() => {}}>
-              <Text className="text-sm font-medium text-[#1677FF]">编辑</Text>
+            <TouchableOpacity onPress={isShowNoticeEdit ? saveGroupNotice : startEditNotice}>
+              <Text className="text-sm font-medium text-[#1677FF]">
+                {isShowNoticeEdit ? '完成' : '编辑'}
+              </Text>
             </TouchableOpacity>
           </View>
 
           <View className="h-24 text-[#4D4D4C] px-4">
-            <Text>
-              兄弟们确定了，炉石商店4款皮肤已进入倒计时，包括战士钻石皮肤“拉希奥合集”、圣骑士“神圣之火提里奥”、萨满“冰霜之王埃霍恩”以及猎人“燃烧邪焰哈卡”。
-            </Text>
+            {isShowNoticeEdit ? (
+              <TextInput
+                placeholder="请输入群公告"
+                value={notice}
+                onChangeText={setNotice}
+                multiline
+                textAlignVertical="top"
+                autoFocus
+                style={{ fontSize: 14, color: '#4D4D4C', height: 88 }}
+              />
+            ) : (
+              <Text>{groupDetailData?.notices ? groupDetailData.notices : '暂无公告'}</Text>
+            )}
           </View>
         </View>
-        <View className="flex-1 bg-white">
+        {/* <View className="flex-1 bg-white">
           <Text className="text-base font-medium py-2 pl-4">媒体库</Text>
-          {/* <View className="flex-1">
-            <FlashList
-              data={videoList}
-              renderItem={({ item, index }) => {
-                return (
-                  <TouchableOpacity
-                    style={{
-                      width: ITEM_SIZE,
-                      height: ITEM_SIZE,
-                      margin: ITEM_MARGIN / 2, // 每个边距的一半，实现均匀间距
-                    }}
-                    onPress={() => {}}
-                  >
-                    <View className="border-[1px] border-gray-300 flex-1 w-full h-full">
-                      <Text>{index}</Text>
-                    </View>
-                  </TouchableOpacity>
-                )
-              }}
-              numColumns={3} // 关键：设置每行显示3列
-              estimatedItemSize={ITEM_SIZE}
-              contentContainerStyle={{
-                paddingHorizontal: ITEM_MARGIN / 2,
-              }}
-            />
-          </View> */}
           <View className="flex-1 flex-row flex-wrap">
             {videoList.map((item, index) => {
               return (
@@ -304,9 +339,17 @@ export default function GroupDetail() {
               )
             })}
           </View>
-        </View>
+        </View> */}
       </ScrollView>
 
+      {(isUpdateSuccess || isUpdateError) && (
+        <HandleResponse
+          isError={isUpdateError}
+          isSuccess={isUpdateSuccess}
+          error={updateError?.data?.msg || '修改失败'}
+          message={'修改成功'}
+        />
+      )}
       <ShowWrapper
         error={error}
         isError={isError}

@@ -2,7 +2,8 @@ import { FlashList } from '@shopify/flash-list'
 import dayjs from 'dayjs'
 import { Stack, useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Image, TouchableOpacity, Pressable, View, Text, SectionList } from 'react-native'
+import { Image } from 'expo-image'
+import { TouchableOpacity, Pressable, View, Text, SectionList } from 'react-native'
 
 import { useAddFriendsInfo } from '@/hooks'
 import { screenOptionsHasTitleBack, getFirstLetter, plainHeaderItems } from '@/utils'
@@ -180,9 +181,12 @@ export default function AddFriendsList() {
                   <Image
                     className="rounded-lg my-2"
                     style={{ width: 36, height: 36 }}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={item.data.sender.avatar || `req-${item.data.sender.id}`}
                     source={
                       item.data.sender.avatar
-                        ? { uri: item.data.sender.avatar }
+                        ? { uri: item.data.sender.avatar, width: 72, height: 72 }
                         : require('@/assets/images/friends.png')
                     }
                   />

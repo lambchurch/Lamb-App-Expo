@@ -2,7 +2,8 @@ import { yupResolver } from '@hookform/resolvers/yup'
 import { Link, Stack, useRouter } from 'expo-router'
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
-import { Text, View, Image, TouchableOpacity } from 'react-native'
+import { Image } from 'expo-image'
+import { Text, View, TouchableOpacity } from 'react-native'
 
 import {
   LoginBtn,

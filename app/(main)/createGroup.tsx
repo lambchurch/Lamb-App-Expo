@@ -1,9 +1,9 @@
 import { FlashList } from '@shopify/flash-list'
-import { Stack, useRouter } from 'expo-router'
+import { Image } from 'expo-image'
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -16,7 +16,12 @@ import {
 
 import { Icons } from '@/components'
 import { useVerify } from '@/hooks'
-import { useGetFriendsListQuery, useGetGroupListQuery,useCreateGroupMutation,useInviteToGroupMutation} from '@/services'
+import {
+  useGetFriendsListQuery,
+  useGetGroupDetailQuery,
+  useCreateGroupMutation,
+  useInviteToGroupMutation,
+} from '@/services'
 import { getFirstLetter, plainHeaderItems, screenOptionsHasTitle } from '@/utils'
 
 type SelectedUser = {
@@ -34,19 +39,34 @@ function toUser(friend: any): SelectedUser {
   }
 }
 
-function CheckCircle({ checked }: { checked: boolean }) {
+function CheckCircle({ checked, disabled }: { checked: boolean; disabled?: boolean }) {
   return (
     <View
-      className={`items-center justify-center rounded-full ${checked ? 'bg-[#1677FF] border-[#1677FF]' : 'border-[#C7C7CC]'}`}
+      className={`items-center justify-center rounded-full ${
+        disabled
+          ? 'bg-[#F2F2F7] border-[#E5E5EA]'
+          : checked
+            ? 'bg-[#1677FF] border-[#1677FF]'
+            : 'border-[#C7C7CC]'
+      }`}
       style={{ width: 22, height: 22, borderWidth: 1.5 }}
     >
-      {checked ? <Icons.Ionicons name="checkmark" size={14} color="#fff" /> : null}
+      {checked && !disabled ? <Icons.Ionicons name="checkmark" size={14} color="#fff" /> : null}
     </View>
   )
 }
 
+function toMemberId(item: any) {
+  const user = item?.contactee || item?.user || item
+  const id = Number(user?.id ?? item?.id)
+  return Number.isFinite(id) && id ? id : 0
+}
+
 export default function CreateGroupScreen() {
   const router = useRouter()
+  const { groupId } = useLocalSearchParams()
+  const inviteGroupId = Array.isArray(groupId) ? groupId[0] : groupId
+  const isInviteMode = Boolean(inviteGroupId)
   const isVerify = useVerify()
   const flashListRef = useRef<FlashList<any>>(null)
   const avatarScrollRef = useRef<ScrollView>(null)
@@ -54,17 +74,31 @@ export default function CreateGroupScreen() {
   const [selected, setSelected] = useState<SelectedUser[]>([])
 
   const { data: friendData } = useGetFriendsListQuery(undefined, { skip: !isVerify })
+  const { data: groupDetail } = useGetGroupDetailQuery(
+    { groupId: inviteGroupId },
+    { skip: !isVerify || !isInviteMode }
+  )
   const [createGroup, { data: createGroupData }] = useCreateGroupMutation()
-  const [inviteToGroup, { data: inviteToGroupData }] = useInviteToGroupMutation()
-  // const { data: groupData } = useGetGroupListQuery(undefined, { skip: !isVerify })
+  const [inviteToGroup, { isLoading: isInviting }] = useInviteToGroupMutation()
 
   const friends: SelectedUser[] = useMemo(() => {
     if (!friendData?.data || !Array.isArray(friendData.data)) return []
     return friendData.data.map(toUser).filter(item => item.id)
   }, [friendData])
 
+  const inGroupIds = useMemo(() => {
+    if (!isInviteMode) return new Set<number>()
+    const participants = Array.isArray(groupDetail?.data?.participants)
+      ? groupDetail.data.participants
+      : []
+    return new Set(participants.map(toMemberId).filter(Boolean))
+  }, [isInviteMode, groupDetail])
+
   const selectedIds = useMemo(() => new Set(selected.map(item => item.id)), [selected])
-  const extraData = useMemo(() => selected.map(item => item.id).join(','), [selected])
+  const extraData = useMemo(
+    () => `${selected.map(item => item.id).join(',')}|${[...inGroupIds].join(',')}`,
+    [selected, inGroupIds]
+  )
 
   const visibleFriends = useMemo(() => {
     const keyword = search.trim().toLowerCase()
@@ -112,6 +146,7 @@ export default function CreateGroupScreen() {
   }, [selected.length])
 
   const toggleUser = (user: SelectedUser) => {
+    if (inGroupIds.has(user.id)) return
     setSelected(prev => {
       if (prev.some(item => item.id === user.id)) {
         return prev.filter(item => item.id !== user.id)
@@ -125,9 +160,30 @@ export default function CreateGroupScreen() {
     if (index === undefined) return
     flashListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 })
   }
-
+  const inviteToGroupFn = (formData: FormData, onSuccess?: () => void) => {
+    inviteToGroup({
+      body: formData,
+    })
+      .unwrap()
+      .then(() => {
+        if (onSuccess) onSuccess()
+        else router.back()
+      })
+      .catch((err: any) => {
+        Alert.alert('邀请失败', err?.data?.msg || '请稍后重试')
+      })
+  }
   const handleComplete = () => {
-    if (selected.length === 0) return
+    if (selected.length === 0 || isInviting) return
+    const formData = new FormData()
+
+    //后续要换个邀请接口，这里只是临时处理
+    formData.append('inviteeId', String(selected.map(user => user.id)[0]))
+    if (isInviteMode) {
+      formData.append('groupId', String(inviteGroupId))
+      inviteToGroupFn(formData)
+      return
+    }
     if (selected.length === 1) {
       const user = selected[0]
       router.replace({
@@ -136,15 +192,20 @@ export default function CreateGroupScreen() {
       })
       return
     }
-    // createGroup({
-    //   body: {
-    //     name: '新群聊',
-    //     public:true,
-    //   },
-    // }).then(res => {
-    //   console.log("res.data.data",res.data.data)
-    // })
-    Alert.alert('发起群聊', `已选择 ${selected.length} 位好友`)
+    createGroup({
+      body: {
+        name: '新群聊2',
+        public: true,
+      },
+    }).then(res => {
+      const group = res?.data?.data
+      if (group?.id) {
+        formData.append('groupId', String(group.id))
+        inviteToGroupFn(formData, () => router.replace('/friends'))
+        return
+      }
+      Alert.alert('发起群聊失败', res?.error?.data?.msg || '请稍后重试')
+    })
   }
 
   const handlePickExistingGroup = () => {
@@ -163,7 +224,7 @@ export default function CreateGroupScreen() {
   }
 
   const indexLetters = groupedFriends.map(group => group.title)
-  const canComplete = selected.length > 0
+  const canComplete = selected.length > 0 && !isInviting
   const cancelButton = (
     <Pressable onPress={() => router.back()} hitSlop={12}>
       <Text className="text-base text-black">取消</Text>
@@ -186,7 +247,7 @@ export default function CreateGroupScreen() {
       <Stack.Screen
         options={{
           ...screenOptionsHasTitle,
-          title: '发起群聊',
+          title: isInviteMode ? '选择联系人' : '发起群聊',
           headerLeft: () => cancelButton,
           headerRight: () => completeButton,
           unstable_headerLeftItems: () => plainHeaderItems(cancelButton),
@@ -213,10 +274,11 @@ export default function CreateGroupScreen() {
                     <Image
                       className="rounded-lg"
                       style={{ width: 36, height: 36 }}
-                      quality={0.5}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
                       source={
                         user.avatar
-                          ? { uri: user.avatar }
+                          ? { uri: user.avatar, width: 72, height: 72 }
                           : require('@/assets/images/friends.png')
                       }
                     />
@@ -280,23 +342,32 @@ export default function CreateGroupScreen() {
               }
               const user: SelectedUser = item.data
               const checked = selectedIds.has(user.id)
+              const inGroup = inGroupIds.has(user.id)
               return (
                 <TouchableOpacity
                   className="flex-row items-center px-4 bg-white"
                   onPress={() => toggleUser(user)}
-                  activeOpacity={0.7}
+                  activeOpacity={inGroup ? 1 : 0.7}
+                  disabled={inGroup}
                 >
-                  <CheckCircle checked={checked} />
+                  <CheckCircle checked={checked} disabled={inGroup} />
                   <Image
                     className="rounded-lg ml-3 my-2"
                     style={{ width: 40, height: 40 }}
-                    quality={0.5}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={user.avatar || `invite-${user.id}`}
                     source={
-                      user.avatar ? { uri: user.avatar } : require('@/assets/images/friends.png')
+                      user.avatar
+                        ? { uri: user.avatar, width: 80, height: 80 }
+                        : require('@/assets/images/friends.png')
                     }
                   />
                   <View className="flex-1 h-14 flex-row items-center ml-3 border-b border-[#000]/5">
-                    <Text className="text-base text-[#333]" numberOfLines={1}>
+                    <Text
+                      className={`text-base ${inGroup ? 'text-[#C7C7CC]' : 'text-[#333]'}`}
+                      numberOfLines={1}
+                    >
                       {user.name}
                     </Text>
                   </View>

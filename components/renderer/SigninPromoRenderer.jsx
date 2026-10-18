@@ -1,5 +1,6 @@
 import { router } from 'expo-router'
-import { Image, Text, TouchableOpacity, View } from 'react-native'
+import { Image } from 'expo-image'
+import { Text, TouchableOpacity, View } from 'react-native'
 
 export default function SigninPromoRenderer(props) {
   //? Props

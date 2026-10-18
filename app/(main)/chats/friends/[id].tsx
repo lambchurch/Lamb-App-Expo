@@ -1,8 +1,8 @@
 import { FlashList } from '@shopify/flash-list'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import { useState, useRef, useMemo, useCallback, useEffect } from 'react'
+import { Image } from 'expo-image'
 import {
-  Image,
   TouchableOpacity,
   Pressable,
   View,

@@ -1,6 +1,7 @@
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
-import { Image, TouchableOpacity, View, Text, ScrollView, Switch, Alert } from 'react-native'
+import { Image } from 'expo-image'
+import { TouchableOpacity, View, Text, ScrollView, Switch, Alert } from 'react-native'
 
 import Icons from '@/components/common/Icons'
 import { useBlockFriendMutation } from '@/services'

@@ -1,7 +1,8 @@
 import { FlashList } from '@shopify/flash-list'
+import { Image } from 'expo-image'
 import { Stack, useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Image, TouchableOpacity, View, Text, SectionList } from 'react-native'
+import { TouchableOpacity, View, Text, SectionList } from 'react-native'
 
 import { LoginBtn, ShowWrapper, Search } from '@/components'
 import Icons from '@/components/common/Icons'
@@ -138,6 +139,7 @@ export default function FriendsScreen() {
       groupIndexMap: indexMap,
     }
   }, [groupedFriends, groupsList])
+  console.log('flatListData', flatListData)
   const scrollToGroup = (letter: string) => {
     const index = groupIndexMap[letter]
     if (index !== undefined && flashListRef.current) {
@@ -242,9 +244,13 @@ export default function FriendsScreen() {
                   <Image
                     className="rounded-lg my-2"
                     style={{ width: 36, height: 36 }}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={item.data.contactee.avatar || `friend-${item.data.contactee.id}`}
+                    placeholder={require('@/assets/images/friends.png')}
                     source={
-                      item.data.avatar
-                        ? { uri: item.data.contactee.avatar }
+                      item.data.contactee.avatar
+                        ? { uri: item.data.contactee.avatar, width: 72, height: 72 }
                         : require('@/assets/images/friends.png')
                     }
                   />
@@ -267,9 +273,13 @@ export default function FriendsScreen() {
                   <Image
                     className="rounded-lg my-2"
                     style={{ width: 36, height: 36 }}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={item.data.avatar || `group-${item.data.id}`}
+                    placeholder={require('@/assets/images/friends.png')}
                     source={
                       item.data.avatar
-                        ? { uri: item.data.avatar }
+                        ? { uri: item.data.avatar, width: 72, height: 72 }
                         : require('@/assets/images/friends.png')
                     }
                   />

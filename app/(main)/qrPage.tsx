@@ -1,6 +1,7 @@
 import { useRouter, Stack } from 'expo-router'
 import React, { useEffect, useRef, useState } from 'react'
-import { View, StyleSheet, Alert, Image, Text } from 'react-native'
+import { Image } from 'expo-image'
+import { View, StyleSheet, Alert, Text } from 'react-native'
 import QRCode from 'react-native-qrcode-svg'
 
 import BarcodeScanner from '@/components/BarcodeScanner'

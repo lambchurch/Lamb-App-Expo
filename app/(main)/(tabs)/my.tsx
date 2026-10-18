@@ -1,10 +1,10 @@
 import { yupResolver } from '@hookform/resolvers/yup'
+import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import { Stack, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { SubmitHandler, useForm } from 'react-hook-form'
 import {
-  Image,
   TouchableOpacity,
   Pressable,
   View,
@@ -189,12 +189,12 @@ export default function StartScreen() {
             <Image
               source={
                 userInfo?.avatar
-                  ? {
-                      uri: userInfo.avatar,
-                    }
+                  ? { uri: userInfo.avatar, width: 160, height: 160 }
                   : require('@/assets/images/user.png')
               }
               style={{ width: 80, height: 80, borderRadius: 20 }}
+              contentFit="cover"
+              cachePolicy="memory-disk"
               className="inline-block  mb-1"
             />
           </TouchableOpacity>

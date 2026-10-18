@@ -3,7 +3,8 @@ import { Link, Stack, useRouter } from 'expo-router'
 import md5 from 'md5'
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
-import { Text, View, Image, Platform } from 'react-native'
+import { Image } from 'expo-image'
+import { Text, View, Platform } from 'react-native'
 
 import {
   LoginBtn,

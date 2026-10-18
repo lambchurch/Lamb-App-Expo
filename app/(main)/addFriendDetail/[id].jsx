@@ -1,7 +1,7 @@
+import { Image } from 'expo-image'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import {
-  Image,
   TouchableOpacity,
   View,
   Text,
@@ -54,8 +54,14 @@ export default function addFriendDetail() {
       <ScrollView className="bg-white">
         <View className="flex justify-center items-center bg-white py-4">
           <Image
-            source={avatar ? { uri: avatar } : require('@/assets/images/friends.png')} // 静态资源路径
+            source={
+              avatar
+                ? { uri: avatar, width: 160, height: 160 }
+                : require('@/assets/images/friends.png')
+            }
             style={{ width: 80, height: 80, borderRadius: 20 }}
+            contentFit="cover"
+            cachePolicy="memory-disk"
             className="inline-block  mb-4"
           />
           <Text className="font-bold text-xl ">{displayName || '未知用户'}</Text>

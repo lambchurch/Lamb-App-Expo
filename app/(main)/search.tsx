@@ -1,7 +1,8 @@
 import { FlashList } from '@shopify/flash-list'
 import { Link, Stack, useRouter } from 'expo-router'
 import { useState, useMemo } from 'react'
-import { View, Text, Pressable, TextInput, TouchableOpacity, Image } from 'react-native'
+import { Image } from 'expo-image'
+import { View, Text, Pressable, TextInput, TouchableOpacity } from 'react-native'
 
 import { EmptySearchList, Icons } from '@/components'
 import { useDebounce } from '@/hooks'
@@ -82,9 +83,12 @@ export default function SerachScreen() {
                   <Image
                     className="rounded-lg my-2"
                     style={{ width: 36, height: 36 }}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={item.contactee.avatar || `search-${item.contactee.id}`}
                     source={
-                      item?.avatar
-                        ? { uri: item.contactee.avatar }
+                      item.contactee.avatar
+                        ? { uri: item.contactee.avatar, width: 72, height: 72 }
                         : require('@/assets/images/friends.png')
                     }
                   />

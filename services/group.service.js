@@ -22,7 +22,7 @@ export const groupApiSlice = apiSlice.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['GroupDetail'],
+      invalidatesTags: ['GroupDetail', 'Group'],
     }),
     createGroup: builder.mutation({
       query: ({ body }) => ({
@@ -38,7 +38,7 @@ export const groupApiSlice = apiSlice.injectEndpoints({
         method: 'POST',
         body,
       }),
-  
+      invalidatesTags: ['GroupDetail', 'Group'],
     }),
   }),
 })

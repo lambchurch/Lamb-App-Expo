@@ -1,9 +1,9 @@
 import { FlashList } from '@shopify/flash-list'
+import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import {
-  Image,
   TouchableOpacity,
   Pressable,
   View,
@@ -78,12 +78,12 @@ export default function FriendDetail() {
           <Image
             source={
               avatar
-                ? {
-                    uri: avatar,
-                  }
+                ? { uri: avatar, width: 160, height: 160 }
                 : require('@/assets/images/user.png')
             }
             style={{ width: 80, height: 80, borderRadius: 20 }}
+            contentFit="cover"
+            cachePolicy="memory-disk"
             className="inline-block  mb-4"
           />
           <Text className="font-bold text-xl ">{displayName}</Text>
@@ -162,7 +162,7 @@ export default function FriendDetail() {
             </TouchableOpacity>
           )}
         </View>
-        <View className=" bg-white">
+        {/* <View className=" bg-white">
           <Text className="text-base font-medium py-2 pl-4">聊天媒体库</Text>
           <View className="flex-1 flex-row flex-wrap">
             {videoList.map((item, index) => {
@@ -183,7 +183,7 @@ export default function FriendDetail() {
               )
             })}
           </View>
-        </View>
+        </View> */}
       </ScrollView>
       <LinearGradient
         colors={['rgba(255,255,255,0)', 'rgba(255,255,255,1)']}

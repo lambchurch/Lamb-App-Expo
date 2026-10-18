@@ -1,7 +1,8 @@
 import { FlashList } from '@shopify/flash-list'
 import { Stack, useRouter } from 'expo-router'
 import { use, useEffect, useMemo, useRef, useState } from 'react'
-import { Image, TouchableOpacity, View, Text, Animated, ScrollView } from 'react-native'
+import { Image } from 'expo-image'
+import { TouchableOpacity, View, Text, Animated, ScrollView } from 'react-native'
 import Swipeable from 'react-native-gesture-handler/Swipeable'
 
 import exportPng from '@/assets/icons/export.png'
@@ -323,7 +324,14 @@ const MessageItem = ({
         <Image
           className="rounded-lg my-2 "
           style={{ width: 44, height: 44 }}
-          source={data.avatar ? { uri: data.avatar } : require('@/assets/images/friends.png')}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={data.avatar || `chat-${data.id || data.label}`}
+          source={
+            data.avatar
+              ? { uri: data.avatar, width: 88, height: 88 }
+              : require('@/assets/images/friends.png')
+          }
         />
         <View
           className="flex-row  ml-2 border-b border-[#000]/5  flex-1 py-2 flex-wrap "
