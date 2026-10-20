@@ -40,8 +40,16 @@ export const groupApiSlice = apiSlice.injectEndpoints({
       }),
       invalidatesTags: ['GroupDetail', 'Group'],
     }),
+    quitGroup: builder.mutation({
+      query: ({ body }) => ({
+        url: '/api/im/member/groups/quit',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['GroupDetail', 'Group'],
+    }),
   }),
 })
 
-export const { useGetGroupListQuery, useGetGroupDetailQuery, useUpdateGroupDetailMutation, useCreateGroupMutation, useInviteToGroupMutation} =
+export const { useGetGroupListQuery, useGetGroupDetailQuery, useUpdateGroupDetailMutation, useCreateGroupMutation, useInviteToGroupMutation, useQuitGroupMutation} =
   groupApiSlice

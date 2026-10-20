@@ -1,8 +1,8 @@
 import { FlashList } from '@shopify/flash-list'
 import { Image } from 'expo-image'
 import { Stack, useRouter } from 'expo-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { TouchableOpacity, View, Text, SectionList } from 'react-native'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { RefreshControl, TouchableOpacity, View, Text } from 'react-native'
 
 import { LoginBtn, ShowWrapper, Search } from '@/components'
 import Icons from '@/components/common/Icons'
@@ -15,17 +15,11 @@ export default function FriendsScreen() {
   const dispatch = useAppDispatch()
   const isVerify = useVerify()
   const flashListRef = useRef<FlashList<any>>(null)
-  // const [isVerify, setIsVerify] = useState(true)
-  const { data: friendData, isLoading: isFriendloading } = useGetFriendsListQuery(undefined, {
+  const [refreshing, setRefreshing] = useState(false)
+  const { data: friendData, refetch: refetchFriends } = useGetFriendsListQuery(undefined, {
     skip: !isVerify, //没有验证则不发送请求
   })
-  const {
-    data: groupData,
-    isLoading,
-    error,
-    isError,
-    isSuccess,
-  } = useGetGroupListQuery(undefined, {
+  const { data: groupData, refetch: refetchGroups } = useGetGroupListQuery(undefined, {
     skip: !isVerify, //没有验证则不发送请求
   })
   //統計待處理的個數
@@ -41,6 +35,7 @@ export default function FriendsScreen() {
       title: '我的群组',
     })
     groupData.data
+      .slice()
       .sort((a, b) => {
         const nameA = a.name || ''
         const nameB = b.name || ''
@@ -91,18 +86,14 @@ export default function FriendsScreen() {
     return sortedGroups
   }, [friendData])
   // 处理数据生成索引和表头
-  const { flatListData, stickyHeaderIndices, groupIndexMap } = useMemo(() => {
+  const { flatListData, groupIndexMap } = useMemo(() => {
     const flatData: any[] = []
-    const headerIndices: number[] = []
     const indexMap: { [key: string]: number } = {}
     let currentIndex = 0
 
     // 先处理群组数据
     if (groupsList.length > 0) {
-      groupsList.forEach((group, index) => {
-        if (group.type === 'header') {
-          headerIndices.push(currentIndex)
-        }
+      groupsList.forEach(group => {
         flatData.push(group)
         currentIndex++
       })
@@ -110,16 +101,13 @@ export default function FriendsScreen() {
 
     // 再处理好友数据
     groupedFriends.forEach(group => {
-      // 添加分组标题（记录索引位置）
       indexMap[group.title] = currentIndex
       flatData.push({
         type: 'header',
         title: group.title,
       })
-      headerIndices.push(currentIndex)
       currentIndex++
 
-      // 添加分组内的项目
       group.data.forEach(friend => {
         flatData.push({
           type: 'item',
@@ -130,16 +118,11 @@ export default function FriendsScreen() {
       })
     })
 
-    // 确保索引数组按升序排列
-    const sortedHeaderIndices = [...headerIndices].sort((a, b) => a - b)
-
     return {
       flatListData: flatData,
-      stickyHeaderIndices: sortedHeaderIndices,
       groupIndexMap: indexMap,
     }
   }, [groupedFriends, groupsList])
-  console.log('flatListData', flatListData)
   const scrollToGroup = (letter: string) => {
     const index = groupIndexMap[letter]
     if (index !== undefined && flashListRef.current) {
@@ -178,8 +161,14 @@ export default function FriendsScreen() {
       },
     })
   }
-  const goToGroupDetails = (index: number) => {
-    router.push(`/groupDetail/${index}`)
+  const goToGroupChat = (group: { id: number; name?: string; avatar?: string }) => {
+    router.push({
+      pathname: `/chats/groups/${group.id}`,
+      params: {
+        name: group.name || '群聊',
+        avatar: group.avatar || '',
+      },
+    })
   }
   const goToAddFriends = () => {
     router.push(`/addFriendDetail`)
@@ -187,6 +176,14 @@ export default function FriendsScreen() {
   const goToAddFriendSearch = () => {
     router.push(`/addFriendSearch`)
   }
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      await Promise.all([refetchFriends(), refetchGroups()])
+    } finally {
+      setRefreshing(false)
+    }
+  }, [refetchFriends, refetchGroups])
   return (
     <>
       <Stack.Screen
@@ -227,11 +224,20 @@ export default function FriendsScreen() {
         <FlashList
           data={flatListData}
           ref={flashListRef}
-          renderItem={({ item, index }) => {
+          keyExtractor={(item, index) => {
+            if (item.type === 'header') return `header-${item.title}-${index}`
+            if (item.key === 'group') return `group-${item.data?.id ?? index}`
+            if (item.key === 'friends') {
+              return `friend-${item.data?.contactee?.id ?? item.data?.id ?? index}`
+            }
+            return `row-${index}`
+          }}
+          getItemType={item => item.type}
+          renderItem={({ item }) => {
             if (item.type === 'header') {
               return (
-                <View className="text-[#737373] bg-[#fafbfc] px-4 py-3 text-xs">
-                  <Text className="font-medium">{item.title}</Text>
+                <View className="bg-[#fafbfc] px-4 py-3">
+                  <Text className="text-xs font-medium text-[#737373]">{item.title}</Text>
                 </View>
               )
             }
@@ -268,7 +274,7 @@ export default function FriendsScreen() {
               return (
                 <TouchableOpacity
                   className="flex flex-row px-4 items-center bg-white"
-                  onPress={() => goToGroupDetails(item.data.id)}
+                  onPress={() => goToGroupChat(item.data)}
                 >
                   <Image
                     className="rounded-lg my-2"
@@ -289,9 +295,10 @@ export default function FriendsScreen() {
                 </TouchableOpacity>
               )
             }
+            return null
           }}
-          stickyHeaderIndices={stickyHeaderIndices} // 分组头的索引
           estimatedItemSize={50}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         />
         {/* 右侧字母索引 */}
         {groupedFriends.length > 0 && renderIndexList()}

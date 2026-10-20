@@ -160,7 +160,7 @@ export default function CreateGroupScreen() {
     if (index === undefined) return
     flashListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 })
   }
-  const inviteToGroupFn = (formData: FormData, onSuccess?: () => void) => {
+  const inviteToGroupFn = (formData: any, onSuccess?: () => void) => {
     inviteToGroup({
       body: formData,
     })
@@ -175,12 +175,12 @@ export default function CreateGroupScreen() {
   }
   const handleComplete = () => {
     if (selected.length === 0 || isInviting) return
-    const formData = new FormData()
+    const formData = {}
 
     //后续要换个邀请接口，这里只是临时处理
-    formData.append('inviteeId', String(selected.map(user => user.id)[0]))
+    formData.inviteesId = selected.map(user => user.id)
     if (isInviteMode) {
-      formData.append('groupId', String(inviteGroupId))
+      formData.groupId = inviteGroupId
       inviteToGroupFn(formData)
       return
     }
@@ -200,7 +200,7 @@ export default function CreateGroupScreen() {
     }).then(res => {
       const group = res?.data?.data
       if (group?.id) {
-        formData.append('groupId', String(group.id))
+        formData.groupId = group.id
         inviteToGroupFn(formData, () => router.replace('/friends'))
         return
       }

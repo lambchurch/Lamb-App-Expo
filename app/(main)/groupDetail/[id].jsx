@@ -14,8 +14,8 @@ import {
 } from 'react-native'
 
 import { HandleResponse, ShowWrapper } from '@/components'
-import { useVerify } from '@/hooks'
-import { useGetGroupDetailQuery, useUpdateGroupDetailMutation,useInviteToGroupMutation} from '@/services'
+import { useUserInfo, useVerify } from '@/hooks'
+import { useGetGroupDetailQuery, useUpdateGroupDetailMutation } from '@/services'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 
 export default function GroupDetail() {
@@ -30,6 +30,7 @@ export default function GroupDetail() {
   const [videoList, setVideoList] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}])
   const { id: groupId } = useLocalSearchParams()
   const isVerify = useVerify()
+  const { userInfo } = useUserInfo()
   const {
     data: groupDetail,
     isLoading,
@@ -66,6 +67,15 @@ export default function GroupDetail() {
     const shown = participants.slice(0, 7)
     return [...shown, { isInvite: true }]
   }, [groupDetailData])
+  const isManager = useMemo(() => {
+    const myId = userInfo?.id
+    if (!myId) return false
+    const managers = Array.isArray(groupDetailData?.managers) ? groupDetailData.managers : []
+    return managers.some(item => {
+      const user = item?.contactee || item?.user || item
+      return String(user?.id ?? item?.id) === String(myId)
+    })
+  }, [groupDetailData, userInfo])
   console.log('groupDetailData', groupDetailData)
   const { width: screenWidth } = Dimensions.get('window')
   // 计算每个盒子的尺寸（考虑间距）
@@ -117,7 +127,15 @@ export default function GroupDetail() {
   }
   const settingButton = (
     <Pressable
-      onPress={() => {}}
+      onPress={() => {
+        router.push({
+          pathname: '/groupDetail/groupSettings/' + groupId,
+          params: {
+            displayName: groupDetailData?.name,
+            avatar: groupDetailData?.avatar,
+          },
+        })
+      }}
       hitSlop={12}
       style={{ width: 30, height: 30, justifyContent: 'center', alignItems: 'center' }}
     >
@@ -143,12 +161,12 @@ export default function GroupDetail() {
             className="inline-block  mb-1"
           />
           <View className="flex flex-row justify-center items-center space-x-2 mt-1">
-            {!isShowRemark && (
+            {(!isManager || !isShowRemark) && (
               <Text className="text-lg font-bold text-xl ">
                 {groupDetailData?.name ? groupDetailData?.name : '灯光组'}
               </Text>
             )}
-            {isShowRemark && (
+            {isManager && isShowRemark && (
               <TextInput
                 placeholder="请输入群聊名称"
                 value={remark}
@@ -163,7 +181,7 @@ export default function GroupDetail() {
                 onBlur={saveGroupName}
               />
             )}
-            {!isShowRemark && (
+            {isManager && !isShowRemark && (
               <TouchableOpacity onPress={startEditName}>
                 <Image
                   style={{ width: 19, height: 15, tintColor: '#0F1828' }}
@@ -259,7 +277,17 @@ export default function GroupDetail() {
               <Text className="text-xs text-[#313131]">语音通话</Text>
             </View>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => {}}>
+          <TouchableOpacity
+            onPress={() => {
+              router.push({
+                pathname: `/chats/groups/${groupId}`,
+                params: {
+                  name: groupDetailData?.name || '群聊',
+                  avatar: groupDetailData?.avatar || '',
+                },
+              })
+            }}
+          >
             <View className="flex items-center space-x-2">
               <Image
                 style={{ width: 24, height: 24, tintColor: '#000', marginBottom: 5 }}
@@ -295,15 +323,17 @@ export default function GroupDetail() {
         <View className="bg-white my-2">
           <View className="flex-row items-stretch justify-between w-full px-4 mb-2 pt-2">
             <Text className="text-base font-medium">群公告</Text>
-            <TouchableOpacity onPress={isShowNoticeEdit ? saveGroupNotice : startEditNotice}>
-              <Text className="text-sm font-medium text-[#1677FF]">
-                {isShowNoticeEdit ? '完成' : '编辑'}
-              </Text>
-            </TouchableOpacity>
+            {isManager && (
+              <TouchableOpacity onPress={isShowNoticeEdit ? saveGroupNotice : startEditNotice}>
+                <Text className="text-sm font-medium text-[#1677FF]">
+                  {isShowNoticeEdit ? '完成' : '编辑'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           <View className="h-24 text-[#4D4D4C] px-4">
-            {isShowNoticeEdit ? (
+            {isManager && isShowNoticeEdit ? (
               <TextInput
                 placeholder="请输入群公告"
                 value={notice}
