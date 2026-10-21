@@ -45,6 +45,7 @@ export default function GroupDetail() {
       skip: !isVerify, //没有验证则不发送请求
     }
   )
+
   const [
     updateGroupDetail,
     {
@@ -67,12 +68,15 @@ export default function GroupDetail() {
     const shown = participants.slice(0, 7)
     return [...shown, { isInvite: true }]
   }, [groupDetailData])
+  console.log('groupDetailData', groupDetailData)
+  console.log('userInfo', userInfo)
   const isManager = useMemo(() => {
-    const myId = userInfo?.id
+    const myId = userInfo?.userId
     if (!myId) return false
     const managers = Array.isArray(groupDetailData?.managers) ? groupDetailData.managers : []
+    console.log('managers', managers)
     return managers.some(item => {
-      const user = item?.contactee || item?.user || item
+      const user = item
       return String(user?.id ?? item?.id) === String(myId)
     })
   }, [groupDetailData, userInfo])
