@@ -1,6 +1,14 @@
-import { View, Text, TouchableOpacity } from 'react-native'
+import * as FileSystem from 'expo-file-system/legacy'
+import * as Sharing from 'expo-sharing'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { View, Text, TouchableOpacity, Alert, ActivityIndicator, StyleSheet } from 'react-native'
 
-import Icons from '@/components/common/Icons'
+import { useAppSelector } from '@/hooks/useRedux'
+import {
+  downloadFileToCache,
+  getLocalChatFilePath,
+  resolveFileDownloadId,
+} from '@/services/file.service'
 import { WSMessage } from '@/types/message'
 
 interface Props {
@@ -8,64 +16,211 @@ interface Props {
   isMine: boolean
 }
 
-/** 格式化文件大小 */
+const FILE_BADGE: Record<string, { label: string; bg: string }> = {
+  pdf: { label: 'PDF', bg: '#E64340' },
+  doc: { label: 'DOC', bg: '#2B7DE9' },
+  docx: { label: 'DOCX', bg: '#2B7DE9' },
+  xls: { label: 'XLS', bg: '#1A9E5C' },
+  xlsx: { label: 'XLSX', bg: '#1A9E5C' },
+  ppt: { label: 'PPT', bg: '#E67E22' },
+  pptx: { label: 'PPTX', bg: '#E67E22' },
+  zip: { label: 'ZIP', bg: '#8E6B3A' },
+  rar: { label: 'RAR', bg: '#8E6B3A' },
+  '7z': { label: '7Z', bg: '#8E6B3A' },
+  txt: { label: 'TXT', bg: '#8C8C8C' },
+}
+
 function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
+  if (!bytes || bytes < 0) return ''
+  if (bytes < 1024) return `${bytes}B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)}GB`
 }
 
-/** 根据文件后缀获取图标名 */
-function getFileIcon(name: string): any {
+function getFileBadge(name: string) {
   const ext = name.split('.').pop()?.toLowerCase() || ''
-  const iconMap: Record<string, string> = {
-    pdf: 'document-text',
-    doc: 'document-text',
-    docx: 'document-text',
-    xls: 'grid',
-    xlsx: 'grid',
-    ppt: 'easel',
-    pptx: 'easel',
-    zip: 'archive',
-    rar: 'archive',
-    '7z': 'archive',
-  }
-  return iconMap[ext] || 'document'
+  return FILE_BADGE[ext] || { label: '?', bg: '#B0B0B0' }
 }
 
-export default function FileMessage({ message, isMine }: Props) {
+function isLocalUri(url?: string) {
+  if (!url) return false
+  return url.startsWith('file:') || url.startsWith('content:') || url.startsWith('ph://')
+}
+
+export default function FileMessage({ message }: Props) {
   const file = message.file
+  const token = useAppSelector((state: any) => state.user.token)
+  const [downloaded, setDownloaded] = useState(false)
+  const [downloading, setDownloading] = useState(false)
+  const [progress, setProgress] = useState(0)
+
+  const fileId = useMemo(
+    () => resolveFileDownloadId({ fileId: file?.fileId, hash: file?.hash, url: file?.url }),
+    [file?.fileId, file?.hash, file?.url]
+  )
+  const badge = getFileBadge(file?.name || '')
+  const uploading = message.uploadStatus === 'uploading'
+  const failed = message.uploadStatus === 'failed'
+  const localPath = useMemo(
+    () => (file ? getLocalChatFilePath({ fileId, fileName: file.name }) : ''),
+    [file, fileId]
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    if (!file || uploading || isLocalUri(file.url)) {
+      setDownloaded(!!file && isLocalUri(file.url))
+      return
+    }
+    FileSystem.getInfoAsync(localPath)
+      .then(info => {
+        if (!cancelled) setDownloaded(!!(info.exists && 'size' in info && (info.size ?? 0) > 0))
+      })
+      .catch(() => {
+        if (!cancelled) setDownloaded(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [file, localPath, uploading, message.uploadStatus])
+
+  const ensureLocalFile = useCallback(async () => {
+    if (!file) throw new Error('文件不存在')
+    if (isLocalUri(file.url)) return file.url
+    const uri = await downloadFileToCache({
+      fileId,
+      fileName: file.name,
+      token,
+      url: file.url,
+      onProgress: pct => setProgress(pct),
+    })
+    setDownloaded(true)
+    return uri
+  }, [file, fileId, token])
+
+  const openOrShare = useCallback(
+    async (title: string) => {
+      if (!file || uploading) return
+      if (failed) {
+        Alert.alert('提示', '文件发送失败')
+        return
+      }
+      try {
+        setDownloading(true)
+        setProgress(downloaded ? 100 : 0)
+        const uri = await ensureLocalFile()
+        const available = await Sharing.isAvailableAsync()
+        if (!available) {
+          Alert.alert('提示', '当前设备不支持打开或另存为')
+          return
+        }
+        await Sharing.shareAsync(uri, { dialogTitle: title || file.name })
+      } catch (err: any) {
+        __DEV__ && console.warn('[file] 打开/另存为失败:', err)
+        Alert.alert('提示', err?.message || '文件处理失败')
+      } finally {
+        setDownloading(false)
+      }
+    },
+    [downloaded, ensureLocalFile, failed, file, uploading]
+  )
+
+  const handlePress = () => {
+    openOrShare(file?.name || '打开文件')
+  }
+
+  const handleLongPress = () => {
+    if (!file || uploading) return
+    Alert.alert(file.name, undefined, [
+      { text: '打开', onPress: () => openOrShare(file.name) },
+      { text: '另存为', onPress: () => openOrShare('另存为') },
+      { text: '取消', style: 'cancel' },
+    ])
+  }
+
   if (!file) return null
+
+  const sizeText = formatFileSize(file.size)
+  const statusText = uploading
+    ? `发送中 ${Math.round(message.uploadProgress ?? 0)}%`
+    : failed
+      ? '发送失败'
+      : downloading
+        ? `下载中 ${progress}%`
+        : downloaded
+          ? sizeText
+          : sizeText
+            ? `${sizeText} · 未下载`
+            : '未下载'
 
   return (
     <TouchableOpacity
-      onPress={() => console.log('Open file:', file.url)}
-      className="flex-row items-center"
-      style={{ minWidth: 180 }}
+      onPress={handlePress}
+      onLongPress={handleLongPress}
+      delayLongPress={350}
+      activeOpacity={uploading ? 1 : 0.75}
+      style={styles.card}
     >
-      <View
-        className={`w-10 h-10 rounded-lg items-center justify-center ${
-          isMine ? 'bg-white/20' : 'bg-blue-50'
-        }`}
-      >
-        <Icons.Ionicons
-          name={getFileIcon(file.name)}
-          size={22}
-          color={isMine ? '#fff' : '#1677FF'}
-        />
-      </View>
-      <View className="flex-1 ml-3">
-        <Text
-          className={`text-sm font-medium ${isMine ? 'text-white' : 'text-gray-800'}`}
-          numberOfLines={1}
-        >
+      <View style={styles.info}>
+        <Text style={styles.name} numberOfLines={2}>
           {file.name}
         </Text>
-        <Text className={`text-xs mt-0.5 ${isMine ? 'text-white/70' : 'text-gray-400'}`}>
-          {formatFileSize(file.size)}
+        <Text style={[styles.meta, failed && styles.metaFailed]} numberOfLines={1}>
+          {statusText}
         </Text>
+      </View>
+      <View style={[styles.badge, { backgroundColor: badge.bg }]}>
+        {downloading || uploading ? (
+          <ActivityIndicator color="#fff" size="small" />
+        ) : (
+          <Text style={styles.badgeText}>{badge.label}</Text>
+        )}
       </View>
     </TouchableOpacity>
   )
 }
+
+const styles = StyleSheet.create({
+  card: {
+    minWidth: 210,
+    maxWidth: 240,
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E8E8E8',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  info: {
+    flex: 1,
+    marginRight: 10,
+  },
+  name: {
+    fontSize: 15,
+    color: '#111',
+    lineHeight: 20,
+  },
+  meta: {
+    marginTop: 6,
+    fontSize: 12,
+    color: '#9B9B9B',
+  },
+  metaFailed: {
+    color: '#E64340',
+  },
+  badge: {
+    width: 44,
+    height: 44,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+})

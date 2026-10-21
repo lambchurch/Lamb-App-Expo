@@ -27,7 +27,9 @@ export interface FileContent {
   hash: string
   name: string
   size: number
-  url:string
+  url: string
+  /** 下载接口 /api/im/member/files/download/{fileId} */
+  fileId?: string | number
 }
 
 export interface LinkContent {

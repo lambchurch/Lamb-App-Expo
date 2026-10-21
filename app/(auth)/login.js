@@ -19,7 +19,6 @@ import { useAppDispatch } from '@/hooks'
 import { useLoginMutation } from '@/services'
 import { userLogin } from '@/store'
 import { logInSchema, screenDefaultOptions, screenOptionsNoTitle } from '@/utils'
-import WebSocketService from '@/services/websocket.service'
 export default function LoginScreen() {
   //? Assets
   const dispatch = useAppDispatch()
@@ -57,8 +56,6 @@ export default function LoginScreen() {
     if (data.code == 20000) {
       dispatch(userLogin(data.data.token))
       router.replace('/message')
-      const ws = WebSocketService.getInstance()
-      ws.connect(data.data.token)
     }
   }
   const screenOptions = screenOptionsNoTitle

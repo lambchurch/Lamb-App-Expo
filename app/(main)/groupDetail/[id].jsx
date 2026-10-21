@@ -76,7 +76,6 @@ export default function GroupDetail() {
       return String(user?.id ?? item?.id) === String(myId)
     })
   }, [groupDetailData, userInfo])
-  console.log('groupDetailData', groupDetailData)
   const { width: screenWidth } = Dimensions.get('window')
   // 计算每个盒子的尺寸（考虑间距）
   const ITEM_MARGIN = 4

@@ -7,7 +7,7 @@ import { RefreshControl, TouchableOpacity, View, Text } from 'react-native'
 import { LoginBtn, ShowWrapper, Search } from '@/components'
 import Icons from '@/components/common/Icons'
 import { useVerify, useAppDispatch, useAddFriendsInfo } from '@/hooks'
-import { useGetAddFriendsListQuery, useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
+import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
 import { screenOptionsHasTitle, getFirstLetter } from '@/utils'
 
 export default function FriendsScreen() {
@@ -23,7 +23,7 @@ export default function FriendsScreen() {
     skip: !isVerify, //没有验证则不发送请求
   })
   //統計待處理的個數
-  const { addFriendsList: addfriendData } = useAddFriendsInfo()
+  const { addFriendsList: addfriendData, refetch: refetchAddFriends } = useAddFriendsInfo()
 
   const groupsList = useMemo(() => {
     if (!groupData?.data || !Array.isArray(groupData.data)) {
@@ -179,11 +179,11 @@ export default function FriendsScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
     try {
-      await Promise.all([refetchFriends(), refetchGroups()])
+      await Promise.all([refetchFriends(), refetchGroups(), refetchAddFriends()])
     } finally {
       setRefreshing(false)
     }
-  }, [refetchFriends, refetchGroups])
+  }, [refetchFriends, refetchGroups, refetchAddFriends])
   return (
     <>
       <Stack.Screen

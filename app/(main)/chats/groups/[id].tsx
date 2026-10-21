@@ -22,11 +22,13 @@ import { emojis } from '@/components/emojis'
 import { useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
+import { useGetGroupDetailQuery } from '@/services'
 import { useGetMessagesQuery } from '@/services/message.service'
 import { getChatKey, addMessage, updateMessage, clearAllMessages } from '@/store/slices/messages.slice'
 import { WSMessage, SendMessagePayload } from '@/types/message'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 import 'react-native-get-random-values'
+import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import {
   uploadFileWithProgress,
@@ -89,6 +91,28 @@ export default function GroupChatScreen() {
     }),
     [id, groupName, groupAvatar]
   )
+
+  const { data: groupDetail } = useGetGroupDetailQuery(
+    { groupId },
+    { skip: !groupId }
+  )
+  const { memberNameMap, memberAvatarMap } = useMemo(() => {
+    const names = new Map<string, string>()
+    const avatars = new Map<string, string>()
+    const data = groupDetail?.data || {}
+    const lists = [...(data.participants || []), ...(data.managers || [])]
+    lists.forEach((item: any) => {
+      const user = item?.contactee || item?.user || item
+      const memberId = user?.id ?? item?.id
+      if (!memberId) return
+      const name =
+        user?.displayName || user?.nickname || item?.displayName || item?.nickname
+      const avatar = user?.avatar || item?.avatar || ''
+      if (name) names.set(String(memberId), name)
+      if (avatar) avatars.set(String(memberId), avatar)
+    })
+    return { memberNameMap: names, memberAvatarMap: avatars }
+  }, [groupDetail])
 
   /**
    * 选择并上传多个图片/视频
@@ -220,6 +244,130 @@ export default function GroupChatScreen() {
       }
     }
   }, [isConnected, groupId, currentUserId, token, dispatch, sendMessage, createShareFile, getSharedFile])
+
+  /**
+   * 选择并发送文件
+   * 流程：系统文件选择 → 乐观插入 → uploadFile → share → 发送 ctype:file
+   */
+  const handleFiles = useCallback(async () => {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: '*/*',
+      multiple: true,
+      copyToCacheDirectory: true,
+    })
+    if (result.canceled || !result.assets?.length) return
+
+    if (!isConnected) {
+      Alert.alert('提示', '网络连接断开，请稍后重试')
+      return
+    }
+
+    const pending = result.assets.map(asset => {
+      const name = asset.name || `file_${Date.now()}`
+      const size = asset.size ?? 0
+      const id = uuidv4()
+      const placeholder: WSMessage = {
+        id,
+        createdAt: Math.floor(Date.now() / 1000),
+        destination: groupId,
+        source: currentUserId,
+        dtype: 'group',
+        ctype: 'file',
+        file: {
+          hash: '',
+          name,
+          size,
+          url: asset.uri,
+        },
+        uploadStatus: 'uploading',
+        uploadProgress: 0,
+      }
+      dispatch(addMessage(placeholder))
+      return {
+        id,
+        uri: asset.uri,
+        mimeType: asset.mimeType || 'application/octet-stream',
+        name,
+        size,
+      }
+    })
+
+    setTimeout(() => {
+      flashListRef.current?.scrollToEnd({ animated: true })
+    }, 80)
+
+    for (const item of pending) {
+      const patchBase = {
+        id: item.id,
+        dtype: 'group' as const,
+        destination: groupId,
+        source: currentUserId,
+      }
+      let lastProgress = -1
+      try {
+        const uploadResult = await uploadFileWithProgress({
+          file: { uri: item.uri, name: item.name, type: item.mimeType } as any,
+          token,
+          onProgress: (progress: number) => {
+            const rounded = Math.round(progress / 5) * 5
+            if (rounded === lastProgress) return
+            lastProgress = rounded
+            dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: rounded } }))
+          },
+        })
+
+        dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: 92 } }))
+
+        const shareResult = await createShareFile({
+          body: {
+            fileId: uploadResult.data.fileId,
+            receiverId: groupId,
+          },
+        }).unwrap()
+
+        const fileDataResult = await getSharedFile({
+          sharedId: shareResult.data.sharedId,
+        })
+        const fileData = fileDataResult.data.data
+        const fileId = uploadResult.data.fileId
+        const fileUrl: string = fileData.url
+        const fileName: string = fileData.name || item.name
+        const fileSize: number = fileData.size ?? item.size
+
+        const filePayload = {
+          hash: String(fileId),
+          name: fileName,
+          size: fileSize,
+          url: fileUrl,
+          fileId,
+        }
+
+        dispatch(
+          updateMessage({
+            ...patchBase,
+            patch: {
+              uploadStatus: 'done',
+              uploadProgress: 100,
+              file: filePayload,
+            },
+          })
+        )
+
+        sendMessage({
+          id: item.id,
+          destination: groupId,
+          source: currentUserId,
+          dtype: 'group',
+          ctype: 'file',
+          file: filePayload,
+        })
+      } catch (err) {
+        __DEV__ && console.warn('[upload] 文件上传异常:', err)
+        dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+      }
+    }
+  }, [isConnected, groupId, currentUserId, token, dispatch, sendMessage, createShareFile, getSharedFile])
+
   const handleSendMessage = useCallback(() => {
     if (!inputText.trim()) {
       Alert.alert('提示', '请输入消息内容')
@@ -239,7 +387,7 @@ export default function GroupChatScreen() {
       text: { content: inputText.trim() },
       id: uuidv4(),
     }
-    console.log('payload222', payload)
+    // console.log('payload222', payload)
     // 乐观更新：发送后立即写入 Redux，服务端回传时 addMessage 内部会通过 id 去重
     const optimisticMessage: WSMessage = {
       createdAt: Math.floor(Date.now() / 1000), // 秒级时间戳，与服务端保持一致
@@ -312,7 +460,7 @@ export default function GroupChatScreen() {
         Alert.alert('相机', '打开相机功能')
         break
       case 'file':
-        Alert.alert('文件', '打开文件选择')
+        handleFiles()
         break
       case 'voiceCall':
         Alert.alert('语音通话', '发起语音通话')
@@ -361,15 +509,16 @@ export default function GroupChatScreen() {
           <FlashList
             ref={flashListRef}
             data={messages}
-            extraData={messages.map(m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}`).join('|')}
+            extraData={`${messages.map(m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}`).join('|')}|${memberNameMap.size}|${memberAvatarMap.size}`}
             keyExtractor={item => item.id}
             renderItem={({ item }) => (
               <MessageBubble
                 message={item}
                 currentUserId={currentUserId}
                 currentUserAvatar={currentUserAvatar}
-                friendAvatar={groupInfo.avatar}
+                senderAvatar={memberAvatarMap.get(String(item.source)) || ''}
                 allMessages={messages}
+                senderName={memberNameMap.get(String(item.source)) || '群成员'}
               />
             )}
             estimatedItemSize={80}

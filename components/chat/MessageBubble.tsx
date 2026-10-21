@@ -14,12 +14,30 @@ import { WSMessage } from '@/types/message'
 interface Props {
   message: WSMessage
   currentUserId: number
+  currentUserAvatar?: string
+  /** 私聊对方头像；群聊为该条消息发送者头像 */
+  senderAvatar?: string
+  friendAvatar?: string
   /** 所有消息列表，用于查找引用消息 */
   allMessages?: WSMessage[]
+  /** 群聊对方昵称，仅左侧消息展示 */
+  senderName?: string
 }
 
-export default function MessageBubble({ message, currentUserId, allMessages }: Props) {
+const DEFAULT_MINE = require('@/assets/images/user.png')
+const DEFAULT_OTHER = require('@/assets/images/friends.png')
+
+export default function MessageBubble({
+  message,
+  currentUserId,
+  currentUserAvatar,
+  senderAvatar,
+  friendAvatar,
+  allMessages,
+  senderName,
+}: Props) {
   const isMine = message.source === currentUserId
+  const avatarUri = isMine ? currentUserAvatar : senderAvatar || friendAvatar
 
   // 查找引用消息
   const quotedMessage = useMemo(() => {
@@ -53,18 +71,30 @@ export default function MessageBubble({ message, currentUserId, allMessages }: P
       {/* 头像 */}
       <Image
         source={
-          isMine ? require('@/assets/images/user.png') : require('@/assets/images/friends.png')
+          avatarUri
+            ? { uri: avatarUri, width: 80, height: 80 }
+            : isMine
+              ? DEFAULT_MINE
+              : DEFAULT_OTHER
         }
-        style={{ width: 40, height: 40 }}
-        className="rounded-lg"
+        placeholder={isMine ? DEFAULT_MINE : DEFAULT_OTHER}
+        style={{ width: 40, height: 40, borderRadius: 8 }}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        recyclingKey={avatarUri || `${message.source}`}
       />
 
       {/* 消息主体 */}
       <View className={`max-w-[70%] mx-3 ${isMine ? 'items-end' : 'items-start'}`}>
-        {/* 气泡：media 类型不展示 padding 和背景色 */}
+        {!isMine && senderName ? (
+          <Text className="text-xs text-[#888] mb-1 px-0.5" numberOfLines={1}>
+            {senderName}
+          </Text>
+        ) : null}
+        {/* 气泡：media / file 自己画卡片，不套蓝灰底 */}
         <View
           className={
-            message.ctype === 'media'
+            message.ctype === 'media' || message.ctype === 'file'
               ? 'rounded-xl'
               : `px-4 py-3 rounded-xl ${isMine ? 'bg-[#1677FF]' : 'bg-[#F5F5F5]'}`
           }

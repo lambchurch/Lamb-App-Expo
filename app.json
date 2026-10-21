@@ -59,7 +59,9 @@
           "enableFullScreenImage_legacy": true
         }
       ],
-      "expo-font"
+      "expo-font",
+      "expo-document-picker",
+      "expo-sharing"
     ],
     "extra": {
       "router": {},

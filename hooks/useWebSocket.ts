@@ -1,32 +1,26 @@
 import { useEffect, useCallback, useRef, useState } from 'react'
+import { AppState, AppStateStatus } from 'react-native'
 
 import { useAppDispatch, useAppSelector } from './useRedux'
 
 import WebSocketService from '@/services/websocket.service'
+import { userLogout } from '@/store'
 import { addMessage } from '@/store/slices/messages.slice'
 import { SendMessagePayload } from '@/types/message'
 
 /**
- * WebSocket 连接 Hook
- * 负责建立/断开 WS 连接，并将收到的消息分发到 Redux store
- * 仅在 useUserInfo 确认 token 有效（isLoginVerify）后才建立连接，
- * 避免 redux-persist 恢复过期 token 导致 WS 用无效凭证连接
+ * 应用级 WS 生命周期：登录后前台保持长连接，进后台断开，回前台重连。
+ * 只应在根布局挂载一次，聊天页不要再 connect/disconnect。
  */
-export default function useWebSocket() {
+export function useWebSocketGateway() {
   const dispatch = useAppDispatch()
   const token = useAppSelector((state: any) => state.user.token)
-  const [isConnected, setIsConnected] = useState(false)
-  const wsRef = useRef<WebSocketService | null>(null)
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState)
 
   useEffect(() => {
-    if (!token) return
-
     const ws = WebSocketService.getInstance()
-    wsRef.current = ws
 
-    // 注册消息回调 - 收到消息后分发到 Redux
-    ws.onMessage(message => {
-      // 服务端未返回 id 时，生成唯一 id 避免去重逻辑失效
+    const unsubscribeMessage = ws.onMessage(message => {
       if (!message.id) {
         message.id = `ws_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
       }
@@ -34,33 +28,58 @@ export default function useWebSocket() {
       dispatch(addMessage(message))
     })
 
-    // 注册连接状态回调
-    ws.onStatusChange(connected => {
-      setIsConnected(connected)
+    const unsubscribeAuthExpired = ws.onAuthExpired(() => {
+      __DEV__ && console.warn('[WS] token expired (403), clearing token')
+      dispatch(userLogout())
     })
 
-    // 建立连接
-    ws.connect(token)
-
-    // connect() 内部检测到已连接时会直接 return，onopen 不会再触发
-    // 因此必须手动同步当前状态，避免 isConnected 一直为 false
-    if (ws.isConnected) {
-      setIsConnected(true)
+    const syncConnection = (nextAppState: AppStateStatus) => {
+      appStateRef.current = nextAppState
+      if (!token) {
+        ws.disconnect()
+        return
+      }
+      if (nextAppState === 'active') {
+        ws.connect(token)
+        return
+      }
+      if (nextAppState === 'background') {
+        ws.disconnect()
+      }
     }
-  
+
+    syncConnection(AppState.currentState)
+    const sub = AppState.addEventListener('change', syncConnection)
+
     return () => {
-      ws.onMessage(null as any)
-      ws.onStatusChange(null as any)
+      sub.remove()
+      unsubscribeMessage()
+      unsubscribeAuthExpired()
       ws.disconnect()
     }
   }, [token, dispatch])
+}
+
+/**
+ * 聊天页使用：只负责发消息和读连接状态，离开页面不断开。
+ */
+export default function useWebSocket() {
+  const wsRef = useRef(WebSocketService.getInstance())
+  const [isConnected, setIsConnected] = useState(() => wsRef.current.isConnected)
+
+  useEffect(() => {
+    const ws = WebSocketService.getInstance()
+    wsRef.current = ws
+    setIsConnected(ws.isConnected)
+    return ws.onStatusChange(setIsConnected)
+  }, [])
 
   const sendMessage = useCallback((payload: SendMessagePayload) => {
-    return wsRef.current?.sendMessage(payload) ?? false
+    return wsRef.current.sendMessage(payload)
   }, [])
 
   const disconnect = useCallback(() => {
-    wsRef.current?.disconnect()
+    wsRef.current.disconnect()
   }, [])
 
   return {

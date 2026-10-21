@@ -54,7 +54,7 @@ local.properties
 node_modules/
 npm-debug.log
 yarn-error.log
-
+.pod-install.log
 # BUCK
 buck-out/
 \.buckd/
@@ -66,6 +66,7 @@ buck-out/
 
 # CocoaPods
 /ios/Pods/
+/ios
 
 # Expo
 .expo/

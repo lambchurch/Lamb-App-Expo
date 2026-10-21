@@ -106,6 +106,7 @@ const messagesSlice = createSlice({
         ...current,
         ...patch,
         media: patch.media ? { ...current.media, ...patch.media } : current.media,
+        file: patch.file ? { ...current.file, ...patch.file } : current.file,
       }
     })
   },

@@ -14,6 +14,7 @@ import { LoginBtn, ShowWrapper, RouterbackButton, SubmitModalBtn } from '@/compo
 import Icons from '@/components/common/Icons'
 import { useProcessFriendsRequestMutation } from '@/services'
 import { screenOptionsHasTitleBack } from '@/utils'
+import { HandleResponse } from '@/components'
 
 export default function addFriendDetail() {
   const router = useRouter()

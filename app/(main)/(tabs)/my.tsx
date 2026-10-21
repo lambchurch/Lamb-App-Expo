@@ -23,9 +23,9 @@ import messagenotice from '@/assets/icons/messagenotice.png'
 import opinion from '@/assets/icons/opinion.png'
 import secriuty from '@/assets/icons/secriuty.png'
 import { HandleResponse, LoginBtn, ShowWrapper, TextField } from '@/components'
-import { useAppDispatch, useUserInfo } from '@/hooks'
+import { useAppDispatch, useAppSelector, useUserInfo } from '@/hooks'
 import { useEditUserMutation } from '@/services'
-import { useUploadAvatarMutation, useUploadFileMutation } from '@/services/file.service'
+import { uploadAvatarWithXHR } from '@/services/file.service'
 import { userLogout } from '@/store'
 import { screenOptionsHasTitle, plainHeaderItems } from '@/utils'
 export default function StartScreen() {
@@ -86,16 +86,7 @@ export default function StartScreen() {
     },
   ]
   const [editUser, { data, isSuccess, isLoading, error, isError }] = useEditUserMutation()
-  const [
-    uploadImage,
-    {
-      data: imageData,
-      isSuccess: imageISsuccess,
-      isLoading: imageIsLoading,
-      error: imageError,
-      isError: imageIsError,
-    },
-  ] = useUploadAvatarMutation()
+  const token = useAppSelector((state: any) => state.user.token)
 
   const submitHander = data => {
     if (userInfo.displayName !== data.displayName) {
@@ -143,27 +134,21 @@ export default function StartScreen() {
     }
     if (!result.canceled && result.assets && result.assets.length > 0) {
       const imageUri = result.assets[0].uri
-      const mimeType = result.assets[0].mimeType
+      const mimeType = result.assets[0].mimeType || 'image/jpeg'
       const fileName = result.assets[0].fileName || `avatar_${Date.now()}.jpg`
-      console.log('result22', result.assets[0])
-      // TODO: 调用上传接口更新头像
-      const formData = new FormData()
-      formData.append('file', {
-        uri: imageUri, // 文件的URI路径
-        name: fileName, // 文件名
-        type: mimeType, // 文件类型
-      })
-      const uploadResult = await uploadImage({
-        body: formData,
-      })
-      if (uploadResult.data && uploadResult.data.code === 20000) {
-        const fileUrl = uploadResult.data.data
-
-        // TODO: 更新用户头像到服务器
+      try {
+        const uploadResult = await uploadAvatarWithXHR({
+          file: { uri: imageUri, name: fileName, type: mimeType },
+          token,
+        })
+        const fileUrl = uploadResult.data
         await editUser({
           body: { avatar: fileUrl.url, displayName: remark || userInfo.displayName },
         })
         setShowAvatarModal(false)
+      } catch (err) {
+        __DEV__ && console.warn('[avatar] 上传失败:', err)
+        Alert.alert('提示', err?.msg || err?.message || '头像上传失败')
       }
     }
   }

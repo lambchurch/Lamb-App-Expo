@@ -27,12 +27,14 @@ import { getChatKey, addMessage, updateMessage, clearAllMessages } from '@/store
 import { WSMessage, SendMessagePayload } from '@/types/message'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 import 'react-native-get-random-values'
+import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import {
   uploadFileWithProgress,
   useCreateShareFileMutation,
   useGetSharedFileMutation,
 } from '@/services/file.service'
+import { router } from 'expo-router'
 
 // 模块级常量，避免 selector 每次返回新的空数组引用导致不必要的重渲染
 const EMPTY_MESSAGES: WSMessage[] = []
@@ -89,8 +91,8 @@ export default function ChatScreen() {
   const friendInfo = useMemo(
     () => ({
       id: id as string,
-      displayName: (friendName as string) || '好友',
-      avatar: (friendAvatar as string) || '',
+      displayName: (Array.isArray(friendName) ? friendName[0] : friendName) || '好友',
+      avatar: (Array.isArray(friendAvatar) ? friendAvatar[0] : friendAvatar) || '',
     }),
     [id, friendName, friendAvatar]
   )
@@ -225,6 +227,130 @@ export default function ChatScreen() {
       }
     }
   }, [isConnected, friendId, currentUserId, token, dispatch, sendMessage, createShareFile, getSharedFile])
+
+  /**
+   * 选择并发送文件
+   * 流程：系统文件选择 → 乐观插入 → uploadFile → share → 发送 ctype:file
+   */
+  const handleFiles = useCallback(async () => {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: '*/*',
+      multiple: true,
+      copyToCacheDirectory: true,
+    })
+    if (result.canceled || !result.assets?.length) return
+
+    if (!isConnected) {
+      Alert.alert('提示', '网络连接断开，请稍后重试')
+      return
+    }
+
+    const pending = result.assets.map(asset => {
+      const name = asset.name || `file_${Date.now()}`
+      const size = asset.size ?? 0
+      const id = uuidv4()
+      const placeholder: WSMessage = {
+        id,
+        createdAt: Math.floor(Date.now() / 1000),
+        destination: friendId,
+        source: currentUserId,
+        dtype: 'member',
+        ctype: 'file',
+        file: {
+          hash: '',
+          name,
+          size,
+          url: asset.uri,
+        },
+        uploadStatus: 'uploading',
+        uploadProgress: 0,
+      }
+      dispatch(addMessage(placeholder))
+      return {
+        id,
+        uri: asset.uri,
+        mimeType: asset.mimeType || 'application/octet-stream',
+        name,
+        size,
+      }
+    })
+
+    setTimeout(() => {
+      flashListRef.current?.scrollToEnd({ animated: true })
+    }, 80)
+
+    for (const item of pending) {
+      const patchBase = {
+        id: item.id,
+        dtype: 'member' as const,
+        destination: friendId,
+        source: currentUserId,
+      }
+      let lastProgress = -1
+      try {
+        const uploadResult = await uploadFileWithProgress({
+          file: { uri: item.uri, name: item.name, type: item.mimeType } as any,
+          token,
+          onProgress: (progress: number) => {
+            const rounded = Math.round(progress / 5) * 5
+            if (rounded === lastProgress) return
+            lastProgress = rounded
+            dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: rounded } }))
+          },
+        })
+
+        dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: 92 } }))
+
+        const shareResult = await createShareFile({
+          body: {
+            fileId: uploadResult.data.fileId,
+            receiverId: friendId,
+          },
+        }).unwrap()
+
+        const fileDataResult = await getSharedFile({
+          sharedId: shareResult.data.sharedId,
+        })
+        const fileData = fileDataResult.data.data
+        const fileId = uploadResult.data.fileId
+        const fileUrl: string = fileData.url
+        const fileName: string = fileData.name || item.name
+        const fileSize: number = fileData.size ?? item.size
+
+        const filePayload = {
+          hash: String(fileId),
+          name: fileName,
+          size: fileSize,
+          url: fileUrl,
+          fileId,
+        }
+
+        dispatch(
+          updateMessage({
+            ...patchBase,
+            patch: {
+              uploadStatus: 'done',
+              uploadProgress: 100,
+              file: filePayload,
+            },
+          })
+        )
+
+        sendMessage({
+          id: item.id,
+          destination: friendId,
+          source: currentUserId,
+          dtype: 'member',
+          ctype: 'file',
+          file: filePayload,
+        })
+      } catch (err) {
+        __DEV__ && console.warn('[upload] 文件上传异常:', err)
+        dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+      }
+    }
+  }, [isConnected, friendId, currentUserId, token, dispatch, sendMessage, createShareFile, getSharedFile])
+
   const handleSendMessage = useCallback(() => {
     if (!inputText.trim()) {
       Alert.alert('提示', '请输入消息内容')
@@ -317,7 +443,7 @@ export default function ChatScreen() {
         Alert.alert('相机', '打开相机功能')
         break
       case 'file':
-        Alert.alert('文件', '打开文件选择')
+        handleFiles()
         break
       case 'voiceCall':
         Alert.alert('语音通话', '发起语音通话')
@@ -327,9 +453,18 @@ export default function ChatScreen() {
         break
     }
   }
+  const goToFriendSetting = () => {
+    router.push({
+      pathname: `/friendDetail/friendSettings/${id}`,
+      params: {
+        displayName: friendInfo.displayName,
+        avatar: friendInfo.avatar,
+      },
+    })
+  }
 
   const moreButton = (
-    <Pressable className="mr-4" onPress={() => {}} hitSlop={12}>
+    <Pressable className="mr-4" onPress={() => goToFriendSetting()} hitSlop={12}>
       <Icons.Ionicons name="ellipsis-horizontal" size={24} color="#000" />
     </Pressable>
   )
@@ -361,7 +496,7 @@ export default function ChatScreen() {
                 message={item}
                 currentUserId={currentUserId}
                 currentUserAvatar={currentUserAvatar}
-                friendAvatar={friendInfo.avatar}
+                senderAvatar={friendInfo.avatar}
                 allMessages={messages}
               />
             )}
