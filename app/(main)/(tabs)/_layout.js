@@ -2,7 +2,16 @@ import { FontAwesome, Entypo, MaterialIcons, Feather } from '@expo/vector-icons'
 import { Image } from 'expo-image'
 import { Tabs } from 'expo-router'
 
+import { useAppSelector } from '@/hooks'
+
 export default function TabsLayout() {
+  const unreadTotal = useAppSelector(state =>
+    (state.messages?.conversationPreviews || []).reduce((sum, item) => {
+      if (item?.muted) return sum
+      return sum + (Number(item?.unread) || 0)
+    }, 0)
+  )
+
   return (
     <Tabs
       screenOptions={{
@@ -13,6 +22,8 @@ export default function TabsLayout() {
         name="message"
         options={{
           title: '消息',
+          tabBarBadge: unreadTotal > 0 ? (unreadTotal > 99 ? '99+' : unreadTotal) : undefined,
+          tabBarBadgeStyle: { backgroundColor: '#FF3343' },
           tabBarIcon: ({ color }) => (
             <Image
               source={require('@/assets/icons/message.png')} // 本地图片

@@ -1,23 +1,56 @@
 import { FlashList } from '@shopify/flash-list'
-import { Stack, useRouter } from 'expo-router'
-import { use, useEffect, useMemo, useRef, useState } from 'react'
+import dayjs from 'dayjs'
 import { Image } from 'expo-image'
-import { TouchableOpacity, View, Text, Animated, ScrollView } from 'react-native'
+import { Stack, useFocusEffect, useRouter } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { TouchableOpacity, View, Text, Animated } from 'react-native'
 import Swipeable from 'react-native-gesture-handler/Swipeable'
 
 import exportPng from '@/assets/icons/export.png'
 import fluentPeople from '@/assets/icons/fluent_people.png'
 import ionPeople from '@/assets/icons/ion_people.png'
 import scan from '@/assets/icons/scan.png'
-import { Icons, LoginBtn, Search, ShowWrapper } from '@/components'
+import { Icons, Search } from '@/components'
+import { useAppDispatch, useAppSelector, useVerify } from '@/hooks'
+import { Conversation } from '@/services/chat-db'
+import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
+import {
+  loadConversationPreviews,
+  removeConversation,
+  toggleConversationMuted,
+  toggleConversationPinned,
+} from '@/store/slices/messages.slice'
 import { screenOptionsHasTitle } from '@/utils'
+
+function formatConversationTime(ts: number) {
+  if (!ts) return ''
+  const t = dayjs(ts * 1000)
+  const now = dayjs()
+  if (t.isSame(now, 'day')) return t.format('HH:mm')
+  if (t.isSame(now.subtract(1, 'day'), 'day')) return '昨天'
+  if (t.isSame(now, 'year')) return t.format('MM-DD')
+  return t.format('YYYY-MM-DD')
+}
 
 export default function StartScreen() {
   const router = useRouter()
+  const dispatch = useAppDispatch()
+  const conversationPreviews = useAppSelector(
+    (state: any) => state.messages?.conversationPreviews ?? []
+  ) as Conversation[]
+  const isVerify = useVerify()
+  useGetFriendsListQuery(undefined, { skip: !isVerify })
+  useGetGroupListQuery(undefined, { skip: !isVerify })
   const [menuShow, setMenuShow] = useState(false)
   const fadeAnim = useRef(new Animated.Value(0)).current
   const scaleAnim = useRef(new Animated.Value(0.8)).current
   const swipeableRefs = useRef(new Map()).current
+
+  useFocusEffect(
+    useCallback(() => {
+      dispatch(loadConversationPreviews())
+    }, [dispatch])
+  )
 
   useEffect(() => {
     if (menuShow) {
@@ -38,7 +71,7 @@ export default function StartScreen() {
       fadeAnim.setValue(0)
       scaleAnim.setValue(0.8)
     }
-  }, [menuShow])
+  }, [menuShow, fadeAnim, scaleAnim])
   const menulist = [
     {
       icon: fluentPeople,
@@ -67,45 +100,6 @@ export default function StartScreen() {
       onPress: () => {},
     },
   ]
-  const [messagelist, seMessageList] = useState([
-    {
-      avatar: '',
-      label: '好友',
-      message: '你好，弟兄！我想问一下灯光控台的操作问题你有空没有吗？',
-      messageNum: 1,
-      isTop: false,
-      isNotice: true,
-      tm: '昨天 下午 5:05',
-    },
-    {
-      avatar: '',
-      label: '维他奶',
-      message: '你好，弟兄！我想问一下灯光控台的操作问题你有空没有吗？',
-      messageNum: 11,
-      isTop: false,
-      isNotice: false,
-      tm: '昨天 下午 5:05',
-    },
-    {
-      avatar: '',
-      label: '灯光组',
-      message: '你好，弟兄！我想问一下灯光控台的操作问题你有空没有吗？',
-      messageNum: 11,
-      isTop: true,
-      isNotice: false,
-      tm: '昨天 下午 5:05',
-    },
-  ])
-  // 对消息列表进行排序，置顶的消息始终在前面
-  const sortedMessageList = useMemo(() => {
-    // console.log('sortedMessageList', messagelist)
-    return [...messagelist].sort((a, b) => {
-      // isTop为true的项排在前面
-      if (a.isTop && !b.isTop) return -1
-      if (!a.isTop && b.isTop) return 1
-      return 0 // 保持原有顺序
-    })
-  }, [messagelist])
   const closeAllSwipeables = (exceptKey: string) => {
     swipeableRefs.forEach((ref, key) => {
       if (key !== exceptKey) {
@@ -117,21 +111,24 @@ export default function StartScreen() {
   const setSwipeableRef = (key: string, ref: any) => {
     swipeableRefs.set(key, ref)
   }
-  const toggleNoticeStatus = (index: number) => {
-    seMessageList(prevList => {
-      const newList = [...prevList]
-      newList[index] = {
-        ...newList[index],
-        isNotice: !newList[index].isNotice,
-      }
-      return newList
-    })
-  }
-  const deleteMessage = (index: number) => {
-    seMessageList(prevList => {
-      const newList = [...prevList]
-      newList.splice(index, 1)
-      return newList
+
+  const openConversation = (item: Conversation) => {
+    if (item.dtype === 'group') {
+      router.push({
+        pathname: `/chats/groups/${item.peerId}`,
+        params: {
+          name: item.name || '群聊',
+          avatar: item.avatar || '',
+        },
+      })
+      return
+    }
+    router.push({
+      pathname: `/chats/friends/${item.peerId}`,
+      params: {
+        displayName: item.name || '好友',
+        avatar: item.avatar || '',
+      },
     })
   }
 
@@ -156,20 +153,25 @@ export default function StartScreen() {
       </View>
       <View className="flex-1 bg-[#fafbfc] pt-4">
         <FlashList
-          data={sortedMessageList}
-          renderItem={({ item, index }) => {
-            const originalIndex = messagelist.indexOf(item)
-            return (
-              <MessageItem
-                data={item}
-                index={index}
-                closeAllSwipeables={closeAllSwipeables}
-                setSwipeableRef={setSwipeableRef}
-                toggleNoticeStatus={() => toggleNoticeStatus(originalIndex)}
-                deleteMessage={() => deleteMessage(originalIndex)}
-              />
-            )
-          }}
+          data={conversationPreviews}
+          estimatedItemSize={68}
+          keyExtractor={item => item.chatKey}
+          ListEmptyComponent={
+            <View className="items-center py-16">
+              <Text className="text-[#999]">暂无消息</Text>
+            </View>
+          }
+          renderItem={({ item }) => (
+            <MessageItem
+              data={item}
+              closeAllSwipeables={closeAllSwipeables}
+              setSwipeableRef={setSwipeableRef}
+              onPress={() => openConversation(item)}
+              onTogglePinned={() => dispatch(toggleConversationPinned(item.chatKey))}
+              onToggleMuted={() => dispatch(toggleConversationMuted(item.chatKey))}
+              onDelete={() => dispatch(removeConversation(item.chatKey))}
+            />
+          )}
         />
       </View>
       {menuShow && (
@@ -212,32 +214,40 @@ export default function StartScreen() {
 }
 const MessageItem = ({
   data,
-  index,
   closeAllSwipeables,
   setSwipeableRef,
-  toggleNoticeStatus,
-  deleteMessage,
-}: any) => {
+  onPress,
+  onTogglePinned,
+  onToggleMuted,
+  onDelete,
+}: {
+  data: Conversation
+  closeAllSwipeables: (key: string) => void
+  setSwipeableRef: (key: string, ref: any) => void
+  onPress: () => void
+  onTogglePinned: () => void
+  onToggleMuted: () => void
+  onDelete: () => void
+}) => {
   const swipeableRef = useRef(null)
 
   useEffect(() => {
-    setSwipeableRef(index, swipeableRef.current)
-  }, [])
+    setSwipeableRef(data.chatKey, swipeableRef.current)
+  }, [data.chatKey, setSwipeableRef])
 
   const renderRightActions = (
     progress: Animated.AnimatedInterpolation<number>,
     dragX: Animated.AnimatedInterpolation<number>
   ) => {
     const trans = dragX.interpolate({
-      inputRange: [-140, 0],
-      outputRange: [0, 140],
+      inputRange: [-210, 0],
+      outputRange: [0, 210],
       extrapolate: 'clamp',
     })
 
     const opacity = progress.interpolate({
       inputRange: [0, 0.5, 1],
       outputRange: [0, 0.7, 1],
-      extrapolate: 'clamp',
     })
 
     return (
@@ -245,33 +255,30 @@ const MessageItem = ({
         className="flex-row h-full"
         style={{ transform: [{ translateX: trans }], opacity }}
       >
-        {!data.isNotice && (
-          <TouchableOpacity
-            className="bg-[#1677FF]  items-center justify-end"
-            style={{ width: 70 }}
-            onPress={() => {
-              // 关闭通知的逻辑
-              console.log('开启通知')
-              toggleNoticeStatus()
-              swipeableRef.current?.close()
-            }}
-          >
-            <Image
-              className="mb-2"
-              style={{ width: 24, height: 24, tintColor: '#FFFFFF' }}
-              source={require('@/assets/icons/bell_open.png')}
-            />
-            <Text className="text-white font-medium text-xs mb-2">开启通知</Text>
-          </TouchableOpacity>
-        )}
-        {data.isNotice && (
+        <TouchableOpacity
+          className="bg-[#FF9500] items-center justify-end"
+          style={{ width: 70 }}
+          onPress={() => {
+            onTogglePinned()
+            swipeableRef.current?.close()
+          }}
+        >
+          <Icons.Ionicons
+            name={data.pinned ? 'pin-outline' : 'pin'}
+            size={24}
+            color="#FFFFFF"
+            style={{ marginBottom: 8 }}
+          />
+          <Text className="text-white font-medium text-xs mb-2">
+            {data.pinned ? '取消置顶' : '置顶'}
+          </Text>
+        </TouchableOpacity>
+        {!data.muted && (
           <TouchableOpacity
             className="bg-[#9A9A9A]  items-center justify-end"
             style={{ width: 70 }}
             onPress={() => {
-              // 关闭通知的逻辑
-              console.log('关闭通知')
-              toggleNoticeStatus()
+              onToggleMuted()
               swipeableRef.current?.close()
             }}
           >
@@ -283,13 +290,28 @@ const MessageItem = ({
             <Text className="text-white font-medium text-xs mb-2">关闭通知</Text>
           </TouchableOpacity>
         )}
+        {data.muted && (
+          <TouchableOpacity
+            className="bg-[#1677FF]  items-center justify-end"
+            style={{ width: 70 }}
+            onPress={() => {
+              onToggleMuted()
+              swipeableRef.current?.close()
+            }}
+          >
+            <Image
+              className="mb-2"
+              style={{ width: 24, height: 24, tintColor: '#FFFFFF' }}
+              source={require('@/assets/icons/bell_open.png')}
+            />
+            <Text className="text-white font-medium text-xs mb-2">开启通知</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           className="bg-[#FF3343] items-center justify-end"
           style={{ width: 70 }}
           onPress={() => {
-            // 删除对话的逻辑
-            console.log('删除对话')
-            deleteMessage()
+            onDelete()
             swipeableRef.current?.close()
           }}
         >
@@ -305,7 +327,7 @@ const MessageItem = ({
   }
 
   const handleSwipeableWillOpen = () => {
-    closeAllSwipeables(index)
+    closeAllSwipeables(data.chatKey)
   }
 
   return (
@@ -320,13 +342,13 @@ const MessageItem = ({
       }}
       onSwipeableWillOpen={handleSwipeableWillOpen}
     >
-      <TouchableOpacity className="flex flex-row px-4 items-center bg-white" onPress={() => {}}>
+      <TouchableOpacity className="flex flex-row px-4 items-center bg-white" onPress={onPress}>
         <Image
           className="rounded-lg my-2 "
           style={{ width: 44, height: 44 }}
           contentFit="cover"
           cachePolicy="memory-disk"
-          recyclingKey={data.avatar || `chat-${data.id || data.label}`}
+          recyclingKey={data.avatar || `chat-${data.chatKey}`}
           source={
             data.avatar
               ? { uri: data.avatar, width: 88, height: 88 }
@@ -340,14 +362,16 @@ const MessageItem = ({
           }}
         >
           <View className="flex-row justify-between w-full">
-            <Text className="text-base font-medium text-[#333]">{data.label || '未知群组'}</Text>
-            <Text className="text-xs text-[#333] ">{data.tm || ''}</Text>
+            <Text className="text-base font-medium text-[#333]">
+              {data.name || (data.dtype === 'group' ? '群聊' : '好友')}
+            </Text>
+            <Text className="text-xs text-[#333] ">{formatConversationTime(data.lastTime)}</Text>
           </View>
           <View className="w-full mt-1 flex-row items-center">
             <Text numberOfLines={1} ellipsizeMode="tail" className="flex-1 text-[#999]">
-              {data.message}
+              {data.lastMessage}
             </Text>
-            {!data.isNotice && (
+            {data.muted && (
               <Image
                 className="ml-1"
                 style={{ width: 18, height: 18, tintColor: '#999999' }}
@@ -355,17 +379,17 @@ const MessageItem = ({
               />
             )}
 
-            {data.messageNum > 0 && (
+            {data.unread > 0 && (
               <View
                 className="rounded-full bg-[#1677FF] items-center justify-center ml-1"
                 style={{ width: 18, height: 18 }}
               >
-                <Text className="text-white text-xs">{data.messageNum}</Text>
+                <Text className="text-white text-xs">{data.unread > 99 ? '99+' : data.unread}</Text>
               </View>
             )}
           </View>
         </View>
-        {data.isTop && (
+        {data.pinned && (
           <View
             className="absolute left-0 top-0 w-0 h-0  border-r-transparent border-t-[#1677FF]"
             style={{

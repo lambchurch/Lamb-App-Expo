@@ -61,6 +61,17 @@ export const userApiSlice = apiSlice.injectEndpoints({
       }),
       invalidatesTags: ['User'],
     }),
+    modifyPassword: builder.mutation({
+      query: ({ password, newPassword }) => ({
+        url: '/api/member/modifyPass',
+        method: 'POST',
+        body: {
+          password,//两个密码都是md5加密
+          newPassword,//两个密码都是md5加密
+        },
+      }),
+      invalidatesTags: ['User'],
+    }),
   }),
 })
 
@@ -71,5 +82,6 @@ export const {
   useGetUsersQuery,
   useDeleteUserMutation,
   useEditUserMutation,
+  useModifyPasswordMutation,
   useLogin1Mutation,
 } = userApiSlice

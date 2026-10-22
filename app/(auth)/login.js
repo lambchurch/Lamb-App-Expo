@@ -52,9 +52,9 @@ export default function LoginScreen() {
     }
   }
 
-  const onSuccess = () => {
+  const onSuccess = async () => {
     if (data.code == 20000) {
-      dispatch(userLogin(data.data.token))
+      await dispatch(userLogin(data.data.token)).unwrap()
       router.replace('/message')
     }
   }

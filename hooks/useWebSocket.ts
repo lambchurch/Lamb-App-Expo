@@ -3,19 +3,70 @@ import { AppState, AppStateStatus } from 'react-native'
 
 import { useAppDispatch, useAppSelector } from './useRedux'
 
+import { useGetFriendsListQuery, useGetGroupListQuery, useGetUserInfoQuery } from '@/services'
+import { getLatestMessageId } from '@/services/chat-db'
+import { switchChatDatabase } from '@/services/db'
+import { useGetMessageHistoryQuery } from '@/services/message.service'
 import WebSocketService from '@/services/websocket.service'
 import { userLogout } from '@/store'
-import { addMessage } from '@/store/slices/messages.slice'
-import { SendMessagePayload } from '@/types/message'
+import { addMessage, syncHistoryMessages } from '@/store/slices/messages.slice'
+import { SendMessagePayload, WSMessage } from '@/types/message'
 
 /**
- * 应用级 WS 生命周期：登录后前台保持长连接，进后台断开，回前台重连。
+ * 应用级 WS 生命周期：登录后先拉历史，再在前台保持长连接；进后台断开，回前台重拉历史后重连。
  * 只应在根布局挂载一次，聊天页不要再 connect/disconnect。
  */
 export function useWebSocketGateway() {
   const dispatch = useAppDispatch()
   const token = useAppSelector((state: any) => state.user.token)
+  const { data: userData } = useGetUserInfoQuery(undefined, { skip: !token })
+  const currentUserId = userData?.data?.userId as number | undefined
+  const currentUserIdRef = useRef(currentUserId)
+  currentUserIdRef.current = currentUserId
   const appStateRef = useRef<AppStateStatus>(AppState.currentState)
+  const [resumeKey, setResumeKey] = useState(0)
+  const [fromId, setFromId] = useState<string | number | null>(null)
+
+  const friendsQuery = useGetFriendsListQuery(undefined, { skip: !token })
+  const groupsQuery = useGetGroupListQuery(undefined, { skip: !token })
+  const contactsReady =
+    (friendsQuery.isSuccess || friendsQuery.isError) &&
+    (groupsQuery.isSuccess || groupsQuery.isError)
+
+  useEffect(() => {
+    if (!token || !currentUserId) {
+      setFromId(null)
+      return
+    }
+    let cancelled = false
+    setFromId(null)
+    ;(async () => {
+      try {
+        await switchChatDatabase(currentUserId)
+        const id = await getLatestMessageId()
+        if (!cancelled) setFromId(id)
+      } catch {
+        if (!cancelled) setFromId(0)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [token, currentUserId, resumeKey])
+
+  const skipHistory = !token || !currentUserId || fromId === null || !contactsReady
+  const {
+    data: historyData,
+    isSuccess: historySuccess,
+    isError: historyError,
+    isFetching: historyFetching,
+  } = useGetMessageHistoryQuery(
+    { fromId: fromId ?? 0 },
+    {
+      skip: skipHistory,
+      refetchOnMountOrArgChange: true,
+    }
+  )
 
   useEffect(() => {
     const ws = WebSocketService.getInstance()
@@ -25,7 +76,7 @@ export function useWebSocketGateway() {
         message.id = `ws_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
       }
       __DEV__ && console.log('[useWebSocket] dispatch addMessage:', message)
-      dispatch(addMessage(message))
+      dispatch(addMessage({ ...message, currentUserId: currentUserIdRef.current }))
     })
 
     const unsubscribeAuthExpired = ws.onAuthExpired(() => {
@@ -34,17 +85,19 @@ export function useWebSocketGateway() {
     })
 
     const syncConnection = (nextAppState: AppStateStatus) => {
+      const prev = appStateRef.current
       appStateRef.current = nextAppState
       if (!token) {
         ws.disconnect()
         return
       }
-      if (nextAppState === 'active') {
-        ws.connect(token)
-        return
-      }
       if (nextAppState === 'background') {
         ws.disconnect()
+        return
+      }
+      if (nextAppState === 'active' && prev !== 'active') {
+        ws.disconnect()
+        setResumeKey(key => key + 1)
       }
     }
 
@@ -58,6 +111,42 @@ export function useWebSocketGateway() {
       ws.disconnect()
     }
   }, [token, dispatch])
+
+  useEffect(() => {
+    if (skipHistory || historyFetching) return
+    if (!historySuccess && !historyError) return
+
+    let cancelled = false
+    const ws = WebSocketService.getInstance()
+
+    ;(async () => {
+      try {
+        const messages = (historyData?.data?.messages || []) as WSMessage[]
+        if (historySuccess && messages.length) {
+          await dispatch(syncHistoryMessages(messages)).unwrap()
+        }
+      } catch (err) {
+        __DEV__ && console.warn('[WS] sync history failed', err)
+      }
+      if (cancelled || !token) return
+      if (AppState.currentState === 'active') {
+        ws.connect(token)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    skipHistory,
+    historyFetching,
+    historySuccess,
+    historyError,
+    historyData,
+    token,
+    dispatch,
+    resumeKey,
+  ])
 }
 
 /**

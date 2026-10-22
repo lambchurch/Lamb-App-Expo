@@ -1,0 +1,15 @@
+/**
+ * 本地存储约定（阶段 0）。
+ * 后续 SecureStore / SQLite 只引用这里的常量，不要再散落字符串。
+ *
+ * chatKey 继续用现有 `getChatKey`（`member_小id_大id` / `group_id`），
+ * 见 `store/slices/messages.slice.ts`。
+ */
+export const AUTH_TOKEN_KEY = 'auth_token'
+export const CHAT_DB_NAME = 'lamb-chat.db'
+
+/** 有 userId 时按用户分库，避免 A 的聊天残留给 B */
+export function chatDatabaseName(userId?: number | string | null) {
+  if (userId == null || userId === '') return CHAT_DB_NAME
+  return `lamb-chat-${userId}.db`
+}

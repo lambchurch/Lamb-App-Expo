@@ -54,10 +54,10 @@ export default function LoginScreen() {
     }
   }
 
-  const onSuccess = () => {
+  const onSuccess = async () => {
     console.log('data', data)
 
-    dispatch(userLogin(data.data.token))
+    await dispatch(userLogin(data.data.token)).unwrap()
     router.replace('/')
   }
 

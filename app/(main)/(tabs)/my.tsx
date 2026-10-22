@@ -54,7 +54,7 @@ export default function StartScreen() {
       icon: secriuty,
       text: '修改密码',
       bgColor: '#FF3141',
-      onPress: () => {},
+      onPress: () => router.push('/modifyPassword'),
     },
 
     {
@@ -74,8 +74,8 @@ export default function StartScreen() {
       icon: exit,
       text: '退出登陆',
       bgColor: '#FF3141',
-      onPress: () => {
-        dispatch(userLogout())
+      onPress: async () => {
+        await dispatch(userLogout())
         router.replace('/login')
         Toast.show({
           type: 'success',

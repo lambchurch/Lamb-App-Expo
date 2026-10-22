@@ -3,6 +3,7 @@ import * as Linking from 'expo-linking'
 import { router } from 'expo-router'
 
 import NavigationService from '@/navigation/NavigationService'
+import { userLogout } from '@/store/slices/user.slice'
 
 const baseQuery = fetchBaseQuery({
   baseUrl: process.env.EXPO_PUBLIC_BASE_URL,
@@ -43,9 +44,7 @@ const baseQueryWithInterceptor = retry(
         __DEV__ && console.log('\x1b[33m', new Date(), data?.code, data?.msg)
         // 50018-登录过期，跳转到登录页
         if (data?.code === 50018) {
-          // 获取当前路由状态
-          // 通过route name判断是否已经跳转
-          // 防止多次跳转
+          api.dispatch(userLogout())
           const currentRouteName = NavigationService.getCurrentRoute()?.name
           __DEV__ && console.log('\x1b[33m', new Date(), 'currentRouteName', currentRouteName)
           if (currentRouteName !== 'message' && currentRouteName !== 'login') {

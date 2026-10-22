@@ -1,6 +1,24 @@
-import { createAction, createSlice, PayloadAction } from '@reduxjs/toolkit'
+import { createAction, createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit'
 
+import {
+  Conversation,
+  deleteConversationData,
+  getConversation,
+  listConversations,
+  listMessages,
+  persistChatMessage,
+  setConversationMuted,
+  setConversationPinned,
+  updateMessageRecord,
+  upsertConversation,
+} from '@/services/chat-db'
+import { getChatKey } from '@/services/chat-key'
+import { friendsApiSlice } from '@/services/friends.service'
+import { groupApiSlice } from '@/services/group.service'
+import { userApiSlice } from '@/services/user.service'
 import { WSMessage } from '@/types/message'
+
+import { userLogout } from './user.slice'
 
 export type UpdateMessagePayload = {
   id: string
@@ -10,39 +28,297 @@ export type UpdateMessagePayload = {
   patch: Partial<WSMessage>
 }
 
-export const updateMessage = createAction<UpdateMessagePayload>('messages/updateMessage')
+export type AddMessagePayload = WSMessage & {
+  currentUserId?: number
+  name?: string
+  avatar?: string
+}
+
+type RootStateLike = {
+  messages: MessagesState
+  api?: any
+}
 
 interface MessagesState {
-  // 按对话 ID 存储消息列表，key 格式: "{dtype}_{destinationId}" 如 "member_123"
   conversations: Record<string, WSMessage[]>
+  conversationPreviews: Conversation[]
+  previewGen: number
+  activeChatKey: string | null
+  activeChatMeta: { name?: string; avatar?: string } | null
 }
 
 const initialState: MessagesState = {
   conversations: {},
+  conversationPreviews: [],
+  previewGen: 0,
+  activeChatKey: null,
+  activeChatMeta: null,
 }
 
-/** 生成对话 key */
-function getChatKey(
-  dtype: string,
-  destinationId: number | string,
-  sourceId?: number | string
-): string {
-  // 对于私聊，统一用较小的 id 在前保证 key 一致
-  if (dtype === 'member' && sourceId !== undefined) {
-    const ids = [Number(destinationId), Number(sourceId)].sort((a, b) => a - b)
-    return `member_${ids[0]}_${ids[1]}`
-  }
-  return `${dtype}_${destinationId}`
+let previewWriteGen = 0
+
+function nextPreviewGen() {
+  previewWriteGen += 1
+  return previewWriteGen
 }
+
+function applyPreviews(
+  state: MessagesState,
+  payload: { previews: Conversation[]; gen: number }
+) {
+  if (payload.gen !== previewWriteGen) return
+  if (payload.gen < state.previewGen) return
+  state.previewGen = payload.gen
+  state.conversationPreviews = payload.previews
+}
+
+async function readPreviews(afterWrite = false) {
+  const gen = afterWrite ? nextPreviewGen() : previewWriteGen
+  return { previews: await listConversations(), gen }
+}
+
+const applyMessagePatch = createAction<UpdateMessagePayload>('messages/applyMessagePatch')
+
+function currentUserIdFromState(state: RootStateLike) {
+  return userApiSlice.endpoints.getUserInfo.select()(state as any)?.data?.data?.userId as
+    | number
+    | undefined
+}
+
+function resolvePeerMeta(state: RootStateLike, dtype: string, peerId: number) {
+  if (dtype === 'member') {
+    const friends = friendsApiSlice.endpoints.getFriendsList.select()(state as any)?.data?.data
+    const found = Array.isArray(friends)
+      ? friends.find((item: any) => {
+          const user = item?.contactee || item
+          return Number(user?.id ?? user?.userId) === Number(peerId)
+        })
+      : null
+    const user = found?.contactee || found
+    if (user) {
+      return {
+        name: user.displayName || user.nickname || '',
+        avatar: user.avatar || '',
+      }
+    }
+  } else {
+    const groups = groupApiSlice.endpoints.getGroupList.select()(state as any)?.data?.data
+    const found = Array.isArray(groups)
+      ? groups.find((item: any) => Number(item?.id) === Number(peerId))
+      : null
+    if (found) {
+      return {
+        name: found.name || '',
+        avatar: found.avatar || '',
+      }
+    }
+  }
+  return { name: '', avatar: '' }
+}
+
+function peerIdFromMessage(message: WSMessage, currentUserId?: number) {
+  if (message.dtype !== 'member') return message.destination
+  if (currentUserId != null && message.source === currentUserId) return message.destination
+  if (currentUserId != null && message.destination === currentUserId) return message.source
+  return message.source
+}
+
+export const addMessage = createAsyncThunk(
+  'messages/addMessage',
+  async (payload: AddMessagePayload, { dispatch, getState }) => {
+    const { name, avatar, currentUserId: payloadUserId, ...raw } = payload
+    const message: WSMessage = { ...raw }
+    if (message.createdAt > 1e12) {
+      message.createdAt = Math.floor(message.createdAt / 1000)
+    }
+    dispatch(addMessageInMemory(message))
+
+    const state = getState() as RootStateLike
+    const currentUserId = payloadUserId ?? currentUserIdFromState(state)
+    const chatKey = getChatKey(message.dtype, message.destination, message.source)
+    const peerId = peerIdFromMessage(message, currentUserId)
+    const existing = state.messages.conversationPreviews.find(item => item.chatKey === chatKey)
+    const activeMeta = state.messages.activeChatKey === chatKey ? state.messages.activeChatMeta : null
+    const resolved = resolvePeerMeta(state, message.dtype, peerId)
+
+    try {
+      await persistChatMessage({
+        message,
+        currentUserId,
+        activeChatKey: state.messages.activeChatKey,
+        name: name || activeMeta?.name || existing?.name || resolved.name,
+        avatar: avatar || activeMeta?.avatar || existing?.avatar || resolved.avatar,
+      })
+      return await readPreviews(true)
+    } catch (err) {
+      __DEV__ && console.warn('[chat-db] persist message failed', err)
+      return { previews: state.messages.conversationPreviews, gen: state.messages.previewGen }
+    }
+  }
+)
+
+export const updateMessage = createAsyncThunk(
+  'messages/updateMessage',
+  async (payload: UpdateMessagePayload, { dispatch }) => {
+    dispatch(applyMessagePatch(payload))
+    const keys = Object.keys(payload.patch || {})
+    const progressOnly = keys.length === 1 && keys[0] === 'uploadProgress'
+    if (payload.id && !progressOnly) {
+      try {
+        await updateMessageRecord(payload.id, payload.patch)
+      } catch (err) {
+        __DEV__ && console.warn('[chat-db] update message failed', err)
+      }
+    }
+    return payload
+  }
+)
+
+export const loadConversationPreviews = createAsyncThunk(
+  'messages/loadConversationPreviews',
+  async () => readPreviews()
+)
+
+/** 把离线历史按私聊 / 群聊写入本地，并累计未读 */
+export const syncHistoryMessages = createAsyncThunk(
+  'messages/syncHistory',
+  async (messages: WSMessage[], { getState }) => {
+    const list = Array.isArray(messages) ? messages : []
+    if (!list.length) return await readPreviews(true)
+
+    const state = getState() as RootStateLike
+    const currentUserId = currentUserIdFromState(state)
+    const knownChats = new Set((await listConversations()).map(item => item.chatKey))
+    const sorted = [...list].sort((a, b) => {
+      const aTime = a.createdAt > 1e12 ? Math.floor(a.createdAt / 1000) : a.createdAt
+      const bTime = b.createdAt > 1e12 ? Math.floor(b.createdAt / 1000) : b.createdAt
+      return aTime - bTime
+    })
+
+    for (const raw of sorted) {
+      if (!raw?.id) continue
+      const message: WSMessage = { ...raw }
+      if (message.createdAt > 1e12) {
+        message.createdAt = Math.floor(message.createdAt / 1000)
+      }
+      const chatKey = getChatKey(message.dtype, message.destination, message.source)
+      const peerId = peerIdFromMessage(message, currentUserId)
+      const existing = state.messages.conversationPreviews.find(item => item.chatKey === chatKey)
+      const resolved = resolvePeerMeta(state, message.dtype, peerId)
+      await persistChatMessage({
+        message,
+        currentUserId,
+        activeChatKey: state.messages.activeChatKey,
+        name: existing?.name || resolved.name,
+        avatar: existing?.avatar || resolved.avatar,
+        countUnread: knownChats.has(chatKey),
+      })
+    }
+
+    return await readPreviews(true)
+  }
+)
+
+export const loadChatHistory = createAsyncThunk(
+  'messages/loadChatHistory',
+  async (chatKey: string) => ({
+    chatKey,
+    messages: await listMessages(chatKey, { limit: 50 }),
+  })
+)
+
+export const loadOlderMessages = createAsyncThunk(
+  'messages/loadOlderMessages',
+  async ({ chatKey, before }: { chatKey: string; before: number }) => ({
+    chatKey,
+    messages: await listMessages(chatKey, { limit: 50, before }),
+  })
+)
+
+export const openChat = createAsyncThunk(
+  'messages/openChat',
+  async (
+    input: { chatKey: string; dtype: string; peerId: number; name?: string; avatar?: string },
+    { dispatch }
+  ) => {
+    dispatch(
+      setActiveChat({
+        chatKey: input.chatKey,
+        name: input.name,
+        avatar: input.avatar,
+      })
+    )
+    dispatch(
+      ensureConversationPreview({
+        chatKey: input.chatKey,
+        dtype: input.dtype,
+        peerId: input.peerId,
+        name: input.name,
+        avatar: input.avatar,
+      })
+    )
+    const existing = await getConversation(input.chatKey)
+    await upsertConversation({
+      chatKey: input.chatKey,
+      dtype: input.dtype,
+      peerId: input.peerId,
+      name: input.name,
+      avatar: input.avatar,
+      lastTime: existing?.lastTime || Math.floor(Date.now() / 1000),
+      unread: 0,
+    })
+    await dispatch(loadChatHistory(input.chatKey)).unwrap()
+    return await readPreviews(true)
+  }
+)
+
+export const closeChat = createAsyncThunk(
+  'messages/closeChat',
+  async (chatKey: string | undefined, { dispatch, getState }) => {
+    const active = (getState() as RootStateLike).messages.activeChatKey
+    if (!chatKey || active === chatKey) {
+      dispatch(setActiveChat({ chatKey: null }))
+    }
+  }
+)
+
+export const toggleConversationPinned = createAsyncThunk(
+  'messages/togglePinned',
+  async (chatKey: string, { getState }) => {
+    const current = (getState() as RootStateLike).messages.conversationPreviews.find(
+      item => item.chatKey === chatKey
+    )
+    await setConversationPinned(chatKey, !current?.pinned)
+    return await readPreviews(true)
+  }
+)
+
+export const toggleConversationMuted = createAsyncThunk(
+  'messages/toggleMuted',
+  async (chatKey: string, { getState }) => {
+    const current = (getState() as RootStateLike).messages.conversationPreviews.find(
+      item => item.chatKey === chatKey
+    )
+    await setConversationMuted(chatKey, !current?.muted)
+    return await readPreviews(true)
+  }
+)
+
+export const removeConversation = createAsyncThunk(
+  'messages/removeConversation',
+  async (chatKey: string, { dispatch }) => {
+    await deleteConversationData(chatKey)
+    dispatch(clearConversation(chatKey))
+    return await readPreviews(true)
+  }
+)
 
 const messagesSlice = createSlice({
   name: 'messages',
   initialState,
   reducers: {
-    /** 追加一条消息（WS 收到或本地发送） */
-    addMessage: (state, action: PayloadAction<WSMessage & { currentUserId?: number }>) => {
+    addMessageInMemory: (state, action: PayloadAction<WSMessage>) => {
       const msg = action.payload
-      // 统一 createdAt 为秒级时间戳（毫秒级 > 1e12 则除以 1000）
       if (msg.createdAt > 1e12) {
         msg.createdAt = Math.floor(msg.createdAt / 1000)
       }
@@ -50,28 +326,20 @@ const messagesSlice = createSlice({
       if (!state.conversations[chatKey]) {
         state.conversations[chatKey] = []
       }
-
-      // 通过 id 去重，避免乐观更新后 WS 回传导致重复
       const exists = state.conversations[chatKey].some(m => m.id === msg.id)
       if (!exists) {
         state.conversations[chatKey].push(msg)
       }
     },
-
-    /** 批量设置消息（历史消息加载） */
     setMessages: (state, action: PayloadAction<{ chatKey: string; messages: WSMessage[] }>) => {
       const { chatKey, messages } = action.payload
-      // 统一 createdAt 为秒级时间戳
       state.conversations[chatKey] = messages.map(m => ({
         ...m,
         createdAt: m.createdAt > 1e12 ? Math.floor(m.createdAt / 1000) : m.createdAt,
       }))
     },
-
-    /** 向前追加历史消息（加载更多） */
     prependMessages: (state, action: PayloadAction<{ chatKey: string; messages: WSMessage[] }>) => {
       const { chatKey, messages } = action.payload
-      // 统一 createdAt 为秒级时间戳
       const normalized = messages.map(m => ({
         ...m,
         createdAt: m.createdAt > 1e12 ? Math.floor(m.createdAt / 1000) : m.createdAt,
@@ -82,19 +350,66 @@ const messagesSlice = createSlice({
         state.conversations[chatKey] = normalized
       }
     },
-
-    /** 清空某个对话的消息 */
     clearConversation: (state, action: PayloadAction<string>) => {
       delete state.conversations[action.payload]
     },
-
-    /** 清空所有消息 */
     clearAllMessages: state => {
       state.conversations = {}
+      state.conversationPreviews = []
+      state.previewGen = nextPreviewGen()
+      state.activeChatKey = null
+      state.activeChatMeta = null
+    },
+    setActiveChat: (
+      state,
+      action: PayloadAction<{ chatKey: string | null; name?: string; avatar?: string }>
+    ) => {
+      state.activeChatKey = action.payload.chatKey
+      state.activeChatMeta = action.payload.chatKey
+        ? { name: action.payload.name, avatar: action.payload.avatar }
+        : null
+    },
+    ensureConversationPreview: (
+      state,
+      action: PayloadAction<{
+        chatKey: string
+        dtype: string
+        peerId: number
+        name?: string
+        avatar?: string
+      }>
+    ) => {
+      const { chatKey, dtype, peerId, name, avatar } = action.payload
+      const idx = state.conversationPreviews.findIndex(item => item.chatKey === chatKey)
+      const now = Math.floor(Date.now() / 1000)
+      state.previewGen = nextPreviewGen()
+      if (idx === -1) {
+        state.conversationPreviews.unshift({
+          chatKey,
+          dtype,
+          peerId,
+          name: name || '',
+          avatar: avatar || '',
+          lastMessage: '',
+          lastTime: now,
+          unread: 0,
+          pinned: false,
+          muted: false,
+          updatedAt: now,
+        })
+        return
+      }
+      const current = state.conversationPreviews[idx]
+      state.conversationPreviews[idx] = {
+        ...current,
+        name: name || current.name,
+        avatar: avatar || current.avatar,
+        unread: 0,
+      }
     },
   },
   extraReducers: builder => {
-    builder.addCase(updateMessage, (state, action) => {
+    builder.addCase(applyMessagePatch, (state, action) => {
       const { id, dtype, destination, source, patch } = action.payload
       const chatKey = getChatKey(dtype, destination, source)
       const list = state.conversations[chatKey]
@@ -109,11 +424,69 @@ const messagesSlice = createSlice({
         file: patch.file ? { ...current.file, ...patch.file } : current.file,
       }
     })
+    builder.addCase(addMessage.fulfilled, (state, action) => {
+      applyPreviews(state, action.payload)
+    })
+    builder.addCase(loadConversationPreviews.fulfilled, (state, action) => {
+      applyPreviews(state, action.payload)
+    })
+    builder.addCase(syncHistoryMessages.fulfilled, (state, action) => {
+      applyPreviews(state, action.payload)
+    })
+    builder.addCase(openChat.fulfilled, (state, action) => {
+      applyPreviews(state, action.payload)
+    })
+    builder.addCase(toggleConversationPinned.fulfilled, (state, action) => {
+      applyPreviews(state, action.payload)
+    })
+    builder.addCase(toggleConversationMuted.fulfilled, (state, action) => {
+      applyPreviews(state, action.payload)
+    })
+    builder.addCase(removeConversation.fulfilled, (state, action) => {
+      applyPreviews(state, action.payload)
+    })
+    builder.addCase(loadChatHistory.fulfilled, (state, action) => {
+      const { chatKey, messages } = action.payload
+      const existing = state.conversations[chatKey] || []
+      const merged = new Map<string, WSMessage>()
+      messages.forEach(m => {
+        if (m.id) merged.set(m.id, m)
+      })
+      existing.forEach(m => {
+        if (m.id) merged.set(m.id, m)
+      })
+      state.conversations[chatKey] = Array.from(merged.values()).sort(
+        (a, b) => a.createdAt - b.createdAt
+      )
+    })
+    builder.addCase(loadOlderMessages.fulfilled, (state, action) => {
+      const { chatKey, messages } = action.payload
+      if (!messages.length) return
+      const existing = state.conversations[chatKey] || []
+      const ids = new Set(existing.map(m => m.id))
+      const incoming = messages.filter(m => m.id && !ids.has(m.id))
+      state.conversations[chatKey] = [...incoming, ...existing]
+    })
+    builder.addCase(userLogout.fulfilled, () => ({
+      ...initialState,
+      previewGen: nextPreviewGen(),
+    }))
+    builder.addCase(userLogout.rejected, () => ({
+      ...initialState,
+      previewGen: nextPreviewGen(),
+    }))
   },
 })
 
-export const { addMessage, setMessages, prependMessages, clearConversation, clearAllMessages } =
-  messagesSlice.actions
+export const {
+  addMessageInMemory,
+  setMessages,
+  prependMessages,
+  clearConversation,
+  clearAllMessages,
+  setActiveChat,
+  ensureConversationPreview,
+} = messagesSlice.actions
 
 export { getChatKey }
 

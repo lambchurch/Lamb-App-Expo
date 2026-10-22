@@ -19,12 +19,11 @@ import { v4 as uuidv4 } from 'uuid'
 import MessageBubble from '@/components/chat/MessageBubble'
 import Icons from '@/components/common/Icons'
 import { emojis } from '@/components/emojis'
-import { useUserInfo } from '@/hooks'
+import { useBindActiveChat, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
 import { useGetGroupDetailQuery } from '@/services'
-import { useGetMessagesQuery } from '@/services/message.service'
-import { getChatKey, addMessage, updateMessage, clearAllMessages } from '@/store/slices/messages.slice'
+import { getChatKey, addMessage, updateMessage, loadOlderMessages } from '@/store/slices/messages.slice'
 import { WSMessage, SendMessagePayload } from '@/types/message'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 import 'react-native-get-random-values'
@@ -69,7 +68,7 @@ export default function GroupChatScreen() {
     // const historyMsgs: WSMessage[] = historyData?.data?.list || historyData?.data || []
     const merged = new Map<string, WSMessage>()
     // historyMsgs.forEach(m => merged.set(m.id, m))
-    storeMessages.forEach(m => merged.set(m.id, m))
+    storeMessages.forEach((m: WSMessage) => merged.set(m.id as string, m))
     return Array.from(merged.values()).sort((a, b) => a.createdAt - b.createdAt)
   }, [storeMessages])
 
@@ -93,6 +92,56 @@ export default function GroupChatScreen() {
     [id, groupName, groupAvatar]
   )
 
+  useBindActiveChat({
+    ready: groupId > 0,
+    chatKey,
+    dtype: 'group',
+    peerId: groupId,
+    name: groupInfo.name,
+    avatar: groupInfo.avatar,
+  })
+
+  const lastMessageId = messages[messages.length - 1]?.id
+  const lastMessageIdRef = useRef<string | undefined>(undefined)
+  const hasMoreRef = useRef(true)
+  const loadingMoreRef = useRef(false)
+  const didInitialScrollRef = useRef(false)
+
+  useEffect(() => {
+    hasMoreRef.current = true
+    didInitialScrollRef.current = false
+    lastMessageIdRef.current = undefined
+  }, [chatKey])
+
+  useEffect(() => {
+    if (!lastMessageId) return
+    if (!didInitialScrollRef.current) {
+      flashListRef.current?.scrollToEnd({ animated: false })
+      didInitialScrollRef.current = true
+      lastMessageIdRef.current = lastMessageId
+      return
+    }
+    if (lastMessageIdRef.current !== lastMessageId) {
+      lastMessageIdRef.current = lastMessageId
+      flashListRef.current?.scrollToEnd({ animated: true })
+    }
+  }, [lastMessageId])
+
+  const handleLoadOlder = useCallback(async () => {
+    if (!chatKey || !messages.length || loadingMoreRef.current || !hasMoreRef.current) return
+    loadingMoreRef.current = true
+    try {
+      const result = (await dispatch(
+        loadOlderMessages({ chatKey, before: messages[0].createdAt })
+      ).unwrap()) as { messages: WSMessage[] }
+      if (!result.messages.length || result.messages.length < 50) {
+        hasMoreRef.current = false
+      }
+    } finally {
+      loadingMoreRef.current = false
+    }
+  }, [chatKey, messages, dispatch])
+
   const { data: groupDetail } = useGetGroupDetailQuery(
     { groupId },
     { skip: !groupId }
@@ -115,31 +164,16 @@ export default function GroupChatScreen() {
     return { memberNameMap: names, memberAvatarMap: avatars }
   }, [groupDetail])
 
-  /**
-   * 选择并上传多个图片/视频
-   * 流程：多选 → 逐个调 uploadFile → 成功后发送 media 消息（乐观更新）
-   */
-  const handleImagesAndVideos = useCallback(async () => {
-    const { granted } = await ImagePicker.requestMediaLibraryPermissionsAsync()
-    if (!granted) {
-      Alert.alert('提示', '需要相册权限才能选择图片或视频')
-      return
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images', 'videos'],
-      allowsMultipleSelection: true, // 支持多选
-      quality: 0.7, // 压缩质量
-    })
-
-    if (result.canceled || !result.assets?.length) return
+  const sendPickedMedia = useCallback(
+    async (assets: ImagePicker.ImagePickerAsset[]) => {
+    if (!assets?.length) return
 
     if (!isConnected) {
       Alert.alert('提示', '网络连接断开，请稍后重试')
       return
     }
 
-    const pending = result.assets.map(asset => {
+    const pending = assets.map(asset => {
       const { uri, mimeType, fileName } = asset
       const messageType: 'image' | 'video' =
         mimeType?.startsWith('video/') || asset.type === 'video' ? 'video' : 'image'
@@ -245,6 +279,44 @@ export default function GroupChatScreen() {
       }
     }
   }, [isConnected, groupId, currentUserId, token, dispatch, sendMessage, createShareFile, getSharedFile])
+
+  /**
+   * 选择并上传多个图片/视频
+   * 流程：多选 → 逐个调 uploadFile → 成功后发送 media 消息（乐观更新）
+   */
+  const handleImagesAndVideos = useCallback(async () => {
+    const { granted } = await ImagePicker.requestMediaLibraryPermissionsAsync()
+    if (!granted) {
+      Alert.alert('提示', '需要相册权限才能选择图片或视频')
+      return
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images', 'videos'],
+      allowsMultipleSelection: true,
+      quality: 0.7,
+    })
+
+    if (result.canceled || !result.assets?.length) return
+    await sendPickedMedia(result.assets)
+  }, [sendPickedMedia])
+
+  const handleCamera = useCallback(async () => {
+    const { granted } = await ImagePicker.requestCameraPermissionsAsync()
+    if (!granted) {
+      Alert.alert('提示', '需要相机权限才能拍照或录像')
+      return
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images', 'videos'],
+      quality: 0.7,
+      videoMaxDuration: 60,
+    })
+
+    if (result.canceled || !result.assets?.length) return
+    await sendPickedMedia(result.assets)
+  }, [sendPickedMedia])
 
   /**
    * 选择并发送文件
@@ -457,7 +529,7 @@ export default function GroupChatScreen() {
         handleImagesAndVideos()
         break
       case 'camera':
-        Alert.alert('相机', '打开相机功能')
+        handleCamera()
         break
       case 'file':
         handleFiles()
@@ -526,8 +598,12 @@ export default function GroupChatScreen() {
               paddingTop: 10,
               paddingBottom: 10,
             }}
+            onStartReached={handleLoadOlder}
+            onStartReachedThreshold={0.1}
             onContentSizeChange={() => {
-              flashListRef.current?.scrollToEnd({ animated: false })
+              if (!didInitialScrollRef.current && messages.length) {
+                flashListRef.current?.scrollToEnd({ animated: false })
+              }
             }}
             ListEmptyComponent={
               historyLoading ? (

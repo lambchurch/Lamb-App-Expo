@@ -19,6 +19,24 @@ export const registerSchema = Yup.object().shape({
   isAgree: Yup.boolean().oneOf([true], '必须同意用户协议和隐私政策'),
 })
 
+const newPasswordRule = Yup.string()
+  .required('请输入新密码')
+  .min(6, '密码长度为6-20位')
+  .max(20, '密码长度为6-20位')
+  .matches(/^\S+$/, '密码不能包含空格')
+
+export const modifyPasswordSchema = Yup.object().shape({
+  oldPassword: Yup.string().required('请输入原密码').min(6, '密码长度最小6位'),
+  newPassword: newPasswordRule.test(
+    'not-same',
+    '新密码不能与原密码相同',
+    (value, context) => !value || value !== context.parent.oldPassword
+  ),
+  confirmPassword: Yup.string()
+    .required('请再次输入新密码')
+    .oneOf([Yup.ref('newPassword')], '两次输入的新密码不一致'),
+})
+
 export const categorySchema = Yup.object().shape({
   name: Yup.string().required('类别名称不能为空'),
   slug: Yup.string().required('路径名不能为空'),

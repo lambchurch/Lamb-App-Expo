@@ -16,7 +16,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.psyche2024.connect",
       "infoPlist": {
-        "NSCameraUsageDescription": "This app uses the camera to scan barcodes and QR codes.",
+        "NSCameraUsageDescription": "This app uses the camera to take photos and videos in chat, and to scan barcodes and QR codes.",
+        "NSMicrophoneUsageDescription": "This app uses the microphone to record videos in chat.",
         "ITSAppUsesNonExemptEncryption": false,
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
@@ -61,7 +62,9 @@
       ],
       "expo-font",
       "expo-document-picker",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-secure-store",
+      "expo-sqlite"
     ],
     "extra": {
       "router": {},
