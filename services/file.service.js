@@ -117,6 +117,38 @@ function sanitizeFileName(name) {
   return String(name || 'file').replace(/[/\\?%*:|"<>]/g, '_')
 }
 
+const UUID_FILE_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[^.]+)?$/i
+
+function isGeneratedFileName(name) {
+  return !name || UUID_FILE_RE.test(name)
+}
+
+function fileExtFrom(name = '') {
+  const ext = String(name).split('.').pop()
+  if (!ext || ext === name) return ''
+  return ext
+}
+
+/** iOS asCopy 会把文件拷成 UUID 名，尽量找回原始文件名再上传 */
+export function resolvePickedFileName(asset) {
+  const candidates = [asset?.name, asset?.fileName]
+  console.log('candidates', candidates, 'asset', asset)
+  for (const raw of candidates) {
+    const name = decodeURIComponent(String(raw || '').split(/[/\\]/).pop() || '')
+    if (name && !isGeneratedFileName(name)) return name
+  }
+  const fromUri = decodeURIComponent(
+    String(asset?.uri || '')
+      .split('?')[0]
+      .split(/[/\\]/)
+      .pop() || ''
+  )
+  if (fromUri && !isGeneratedFileName(fromUri)) return fromUri
+  const ext = fileExtFrom(fromUri) || fileExtFrom(asset?.name) || fileExtFrom(asset?.fileName)
+  return ext ? `文件.${ext}` : '文件'
+}
+
 function getChatFilesDir() {
   return `${FileSystem.cacheDirectory}chat-files/`
 }
@@ -127,54 +159,86 @@ export function getLocalChatFilePath({ fileId, fileName }) {
 }
 
 export function resolveFileDownloadId({ fileId, hash, url } = {}) {
+  // 接收方必须用 url 里的 download id（分享文件），hash 是上传者的原始 fileId，对方没权限
+  const fromUrl = String(url || '').match(/\/files\/download\/([^/?#]+)/i)?.[1]
+  if (fromUrl) return String(fromUrl)
   if (fileId) return String(fileId)
   if (hash) return String(hash)
-  const matched = String(url || '').match(/\/files\/download\/([^/?#]+)/i)
-  return matched?.[1] || ''
+  return ''
+}
+
+function toAbsoluteDownloadUrl(url, id) {
+  const baseUrl = (process.env.EXPO_PUBLIC_BASE_URL || '').replace(/\/$/, '')
+  if (url && /\/files\/download\//i.test(url)) {
+    if (/^https?:\/\//i.test(url)) return url
+    return `${baseUrl}${url.startsWith('/') ? '' : '/'}${url}`
+  }
+  if (id) return `${baseUrl}/api/im/member/files/download/${id}`
+  if (!url) return ''
+  return /^https?:\/\//i.test(url) ? url : `${baseUrl}${url}`
+}
+
+function authHeaders(token) {
+  return token ? { 'X-Token': String(token) } : {}
+}
+
+function needsApiToken(url) {
+  return /\/api\/im\/member\/files\//i.test(url || '')
+}
+
+async function downloadToFile(url, dest, token) {
+  return FileSystem.downloadAsync(url, dest, {
+    headers: needsApiToken(url) ? authHeaders(token) : {},
+  })
+}
+
+async function readJsonIfAny(dest, mime, size) {
+  const looksJson = String(mime || '').includes('json') || size < 2048
+  if (!looksJson) return null
+  const text = await FileSystem.readAsStringAsync(dest).catch(() => '')
+  const trimmed = text.trim()
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null
+  try {
+    return JSON.parse(trimmed)
+  } catch {
+    return null
+  }
+}
+
+function jsonDownloadError(payload) {
+  if (!payload) return ''
+  if (payload.code === 50018 || /login/i.test(String(payload.msg || ''))) {
+    return '登录已过期，无法下载文件'
+  }
+  return payload.msg || payload.message || `服务器未返回文件 (${payload.code ?? ''})`
 }
 
 /**
  * 走 /api/im/member/files/download/{fileId} 落到本地缓存。
- * 不要用 RTK downloadFile mutation：那个接口返回的是二进制，不能当 JSON 解析。
+ * 接口有时先返回 JSON（含真实 url），再跳到 OSS，不能当二进制解析失败就结束。
  */
-export async function downloadFileToCache({ fileId, fileName, token, url, onProgress }) {
-  const id = resolveFileDownloadId({ fileId, url })
-  if (!id && !url) {
+export async function downloadFileToCache({ fileId, fileName, token, url, hash, onProgress }) {
+  const id = resolveFileDownloadId({ fileId, hash, url })
+  let downloadUrl = toAbsoluteDownloadUrl(url, id)
+  if (!downloadUrl) {
     throw new Error('缺少文件 ID，无法下载')
   }
   if (!FileSystem.cacheDirectory) {
     throw new Error('本地缓存不可用')
   }
 
-  const baseUrl = (process.env.EXPO_PUBLIC_BASE_URL || '').replace(/\/$/, '')
-  const downloadUrl = id
-    ? `${baseUrl}/api/im/member/files/download/${id}`
-    : /^https?:\/\//i.test(url || '')
-      ? url
-      : `${baseUrl}${url}`
-
   const dir = getChatFilesDir()
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined)
 
   const dest = getLocalChatFilePath({ fileId: id || 'file', fileName })
   const existing = await FileSystem.getInfoAsync(dest)
-  if (existing.exists && 'size' in existing && (existing.size ?? 0) > 0) {
+  if (existing.exists && 'size' in existing && (existing.size ?? 0) > 2048) {
     onProgress?.(100)
     return dest
   }
 
-  const resumable = FileSystem.createDownloadResumable(
-    downloadUrl,
-    dest,
-    { headers: token ? { 'X-Token': token } : {} },
-    progress => {
-      if (!progress.totalBytesExpectedToWrite) return
-      const pct = Math.round((progress.totalBytesWritten / progress.totalBytesExpectedToWrite) * 100)
-      onProgress?.(pct)
-    }
-  )
-
-  const result = await resumable.downloadAsync()
+  onProgress?.(10)
+  let result = await downloadToFile(downloadUrl, dest, token)
   if (!result || result.status < 200 || result.status >= 300) {
     await FileSystem.deleteAsync(dest, { idempotent: true })
     if (result?.status === 401 || result?.status === 403) {
@@ -186,14 +250,30 @@ export async function downloadFileToCache({ fileId, fileName, token, url, onProg
   const mime = result.mimeType || result.headers?.['Content-Type'] || result.headers?.['content-type'] || ''
   const info = await FileSystem.getInfoAsync(dest)
   const size = info.exists && 'size' in info ? (info.size ?? 0) : 0
-  if (mime.includes('json') || size < 128) {
-    const head = await FileSystem.readAsStringAsync(dest, { length: 160 }).catch(() => '')
-    if (head.trim().startsWith('{')) {
+  const payload = await readJsonIfAny(dest, mime, size)
+  if (payload) {
+    __DEV__ && console.warn('[download] 接口返回 JSON:', payload, 'url=', downloadUrl)
+    const nestedUrl = payload?.data?.url || payload?.url
+    if (payload?.code === 20000 && nestedUrl && nestedUrl !== downloadUrl) {
       await FileSystem.deleteAsync(dest, { idempotent: true })
-      if (head.includes('50018') || /login/i.test(head)) {
-        throw new Error('登录已过期，无法下载文件')
+      onProgress?.(40)
+      result = await downloadToFile(nestedUrl, dest, token)
+      if (!result || result.status < 200 || result.status >= 300) {
+        await FileSystem.deleteAsync(dest, { idempotent: true })
+        throw new Error(`文件下载失败 (${result?.status ?? 'unknown'})`)
       }
-      throw new Error('服务器未返回文件')
+      const nestedMime =
+        result.mimeType || result.headers?.['Content-Type'] || result.headers?.['content-type'] || ''
+      const nestedInfo = await FileSystem.getInfoAsync(dest)
+      const nestedSize = nestedInfo.exists && 'size' in nestedInfo ? (nestedInfo.size ?? 0) : 0
+      const nestedJson = await readJsonIfAny(dest, nestedMime, nestedSize)
+      if (nestedJson) {
+        await FileSystem.deleteAsync(dest, { idempotent: true })
+        throw new Error(jsonDownloadError(nestedJson) || '服务器未返回文件')
+      }
+    } else {
+      await FileSystem.deleteAsync(dest, { idempotent: true })
+      throw new Error(jsonDownloadError(payload) || '服务器未返回文件')
     }
   }
 

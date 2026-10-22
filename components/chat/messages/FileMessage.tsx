@@ -93,11 +93,12 @@ export default function FileMessage({ message }: Props) {
       fileName: file.name,
       token,
       url: file.url,
+      hash: file.hash,
       onProgress: pct => setProgress(pct),
     })
     setDownloaded(true)
     return uri
-  }, [file, fileId, token])
+  }, [file, fileId, file?.hash, file?.url, token])
 
   const openOrShare = useCallback(
     async (title: string) => {

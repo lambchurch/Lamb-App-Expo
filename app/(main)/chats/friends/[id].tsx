@@ -30,6 +30,7 @@ import 'react-native-get-random-values'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import {
+  resolvePickedFileName,
   uploadFileWithProgress,
   useCreateShareFileMutation,
   useGetSharedFileMutation,
@@ -246,7 +247,7 @@ export default function ChatScreen() {
     }
 
     const pending = result.assets.map(asset => {
-      const name = asset.name || `file_${Date.now()}`
+      const name = resolvePickedFileName(asset)
       const size = asset.size ?? 0
       const id = uuidv4()
       const placeholder: WSMessage = {
@@ -314,8 +315,8 @@ export default function ChatScreen() {
         const fileData = fileDataResult.data.data
         const fileId = uploadResult.data.fileId
         const fileUrl: string = fileData.url
-        const fileName: string = fileData.name || item.name
-        const fileSize: number = fileData.size ?? item.size
+        const fileName: string = item.name || fileData.name
+        const fileSize: number = item.size || fileData.size || 0
 
         const filePayload = {
           hash: String(fileId),
