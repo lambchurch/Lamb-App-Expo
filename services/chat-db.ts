@@ -87,6 +87,7 @@ function serializePayload(message: WSMessage) {
     media: message.media,
     file: message.file,
     link: message.link,
+    extra: message.extra,
   })
 }
 
@@ -113,6 +114,7 @@ function rowToMessage(row: MessageRow): WSMessage {
     media: payload.media,
     file: payload.file,
     link: payload.link,
+    extra: payload.extra,
     uploadStatus: row.upload_status || undefined,
     uploadProgress: row.upload_progress ?? undefined,
   }

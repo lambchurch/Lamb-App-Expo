@@ -30,8 +30,10 @@ import {
   updateMessage,
   loadOlderMessages,
 } from '@/store/slices/messages.slice'
-import { WSMessage, SendMessagePayload } from '@/types/message'
+import { WSMessage, SendMessagePayload, encodeMediaExtra } from '@/types/message'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
+import { chatCameraPickerOptions, chatLibraryPickerOptions } from '@/utils/chatMediaPicker'
+import { prepareChatMedia, yieldToUI } from '@/utils/compressChatMedia'
 
 import 'react-native-get-random-values'
 import * as DocumentPicker from 'expo-document-picker'
@@ -184,6 +186,8 @@ export default function GroupChatScreen() {
         const name = fileName || `${messageType}_${Date.now()}.${ext}`
         const mediaType = name.split('.').pop()
         const id = uuidv4()
+        const extra =
+          messageType === 'image' ? encodeMediaExtra(asset.width, asset.height) : undefined
         const placeholder: WSMessage = {
           id,
           createdAt: Math.floor(Date.now() / 1000),
@@ -198,16 +202,16 @@ export default function GroupChatScreen() {
             type: messageType,
             mediaType,
           },
+          extra,
           uploadStatus: 'uploading',
           uploadProgress: 0,
         }
         dispatch(addMessage(placeholder))
-        return { id, uri, mimeType, name, messageType, mediaType }
+        return { id, asset, uri, mimeType, name, messageType, mediaType }
       })
 
-      setTimeout(() => {
-        flashListRef.current?.scrollToEnd({ animated: true })
-      }, 80)
+      flashListRef.current?.scrollToEnd({ animated: true })
+      await yieldToUI()
 
       for (const item of pending) {
         const patchBase = {
@@ -218,8 +222,34 @@ export default function GroupChatScreen() {
         }
         let lastProgress = -1
         try {
+          const prepared = await prepareChatMedia(item.asset)
+          const uploadUri = prepared.uri
+          const uploadName = prepared.name
+          const uploadMime = prepared.mimeType
+          const preparedMediaType = uploadName.split('.').pop() || item.mediaType
+          const extra =
+            item.messageType === 'image'
+              ? encodeMediaExtra(prepared.width, prepared.height)
+              : undefined
+
+          dispatch(
+            updateMessage({
+              ...patchBase,
+              patch: {
+                extra,
+                media: {
+                  thumbnail: uploadUri,
+                  hd: uploadUri,
+                  original: uploadUri,
+                  type: item.messageType,
+                  mediaType: preparedMediaType,
+                },
+              },
+            })
+          )
+
           const uploadResult = await uploadFileWithProgress({
-            file: { uri: item.uri, name: item.name, type: item.mimeType || 'image/jpeg' } as any,
+            file: { uri: uploadUri, name: uploadName, type: uploadMime } as any,
             token,
             onProgress: (progress: number) => {
               const rounded = Math.round(progress / 5) * 5
@@ -243,7 +273,8 @@ export default function GroupChatScreen() {
           })
 
           const fileUrl: string = fileDataResult.data.data.url
-          const mediaType = fileDataResult.data.data.name?.split('.').pop() || item.mediaType
+          const mediaType = fileDataResult.data.data.name?.split('.').pop() || preparedMediaType
+          const thumbnail = fileUrl
 
           dispatch(
             updateMessage({
@@ -251,8 +282,9 @@ export default function GroupChatScreen() {
               patch: {
                 uploadStatus: 'done',
                 uploadProgress: 100,
+                extra,
                 media: {
-                  thumbnail: fileUrl,
+                  thumbnail,
                   hd: fileUrl,
                   original: fileUrl,
                   type: item.messageType,
@@ -268,8 +300,9 @@ export default function GroupChatScreen() {
             source: currentUserId,
             dtype: 'group',
             ctype: 'media',
+            extra,
             media: {
-              thumbnail: fileUrl,
+              thumbnail,
               hd: fileUrl,
               original: fileUrl,
               type: item.messageType,
@@ -305,11 +338,7 @@ export default function GroupChatScreen() {
       return
     }
 
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images', 'videos'],
-      allowsMultipleSelection: true,
-      quality: 0.7,
-    })
+    const result = await ImagePicker.launchImageLibraryAsync(chatLibraryPickerOptions)
 
     if (result.canceled || !result.assets?.length) return
     await sendPickedMedia(result.assets)
@@ -322,11 +351,7 @@ export default function GroupChatScreen() {
       return
     }
 
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images', 'videos'],
-      quality: 0.7,
-      videoMaxDuration: 60,
-    })
+    const result = await ImagePicker.launchCameraAsync(chatCameraPickerOptions)
 
     if (result.canceled || !result.assets?.length) return
     await sendPickedMedia(result.assets)
@@ -604,7 +629,7 @@ export default function GroupChatScreen() {
           <FlashList
             ref={flashListRef}
             data={messages}
-            extraData={`${messages.map(m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}`).join('|')}|${memberNameMap.size}|${memberAvatarMap.size}`}
+            extraData={`${messages.map(m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}:${m.extra ?? ''}`).join('|')}|${memberNameMap.size}|${memberAvatarMap.size}`}
             keyExtractor={item => item.id}
             renderItem={({ item }) => (
               <MessageBubble

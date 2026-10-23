@@ -4,7 +4,7 @@ export type DestinationType = 'member' | 'group'
 
 // 各内容载体
 export interface TextContent {
-  content: string,
+  content: string
   mentioned?: string
 }
 
@@ -57,6 +57,32 @@ export interface WSMessage {
   uploadStatus?: 'uploading' | 'failed' | 'done'
   /** 0-100 */
   uploadProgress?: number
+  extra?: string
+}
+
+export function encodeMediaExtra(width?: number, height?: number): string | undefined {
+  if (!width || !height || width <= 0 || height <= 0) return undefined
+  return JSON.stringify({ width: Math.round(width), height: Math.round(height) })
+}
+
+export function parseMediaExtra(extra?: string): { width: number; height: number } | null {
+  if (!extra) return null
+  try {
+    const parsed = JSON.parse(extra)
+    const width = Number(parsed?.width ?? parsed?.w)
+    const height = Number(parsed?.height ?? parsed?.h)
+    if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+      return { width, height }
+    }
+  } catch {
+    const match = extra.match(/(\d+(?:\.\d+)?)\s*[x×,]\s*(\d+(?:\.\d+)?)/i)
+    if (match) {
+      const width = Number(match[1])
+      const height = Number(match[2])
+      if (width > 0 && height > 0) return { width, height }
+    }
+  }
+  return null
 }
 
 // 发送消息时的参数
@@ -72,4 +98,5 @@ export interface SendMessagePayload {
   file?: FileContent
   link?: LinkContent
   id?: string
+  extra?: string
 }

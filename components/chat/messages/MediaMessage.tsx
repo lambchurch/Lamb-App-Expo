@@ -1,7 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy'
 import { Image } from 'expo-image'
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Modal,
   View,
@@ -24,7 +24,7 @@ import Svg, { Circle } from 'react-native-svg'
 
 import Icons from '@/components/common/Icons'
 import { useAppSelector } from '@/hooks/useRedux'
-import { MediaContent, WSMessage } from '@/types/message'
+import { MediaContent, WSMessage, parseMediaExtra } from '@/types/message'
 
 interface Props {
   message: WSMessage
@@ -34,6 +34,21 @@ interface Props {
 type AuthHeaders = Record<string, string> | undefined
 
 const SCREEN = Dimensions.get('window')
+const MAX_THUMB_WIDTH = 200
+const MAX_THUMB_HEIGHT = 240
+const DEFAULT_THUMB = { width: 200, height: 150 }
+
+function mediaThumbSize(message: WSMessage, isVideo: boolean) {
+  if (isVideo) return DEFAULT_THUMB
+  const size = parseMediaExtra(message.extra)
+  if (!size) return DEFAULT_THUMB
+  const ratio = Math.min(MAX_THUMB_WIDTH / size.width, MAX_THUMB_HEIGHT / size.height)
+  return {
+    width: Math.max(1, Math.round(size.width * ratio)),
+    height: Math.max(1, Math.round(size.height * ratio)),
+  }
+}
+
 const VIDEO_EXTS = new Set(['mp4', 'mov', 'm4v', 'webm', 'avi', 'mkv', '3gp', 'mpeg', 'mpg'])
 const VIDEO_URL_RE = /\.(mp4|mov|m4v|webm|avi|mkv|3gp|mpeg|mpg)(\?|#|$)/i
 const IMAGE_URL_RE = /\.(jpe?g|png|gif|webp|bmp|heic|heif)(\?|#|$)/i
@@ -62,7 +77,7 @@ function isImageUrl(url: string) {
   return IMAGE_URL_RE.test(url)
 }
 
-function isLocalUri(url?: string) {
+function isLocalUri(url?: string | null) {
   if (!url) return false
   return url.startsWith('file:') || url.startsWith('content:') || url.startsWith('ph://')
 }
@@ -116,7 +131,14 @@ function formatVideoError(message?: string) {
   if (/operation could not be completed/i.test(message)) {
     return '视频无法播放，请确认已登录且文件是可播放的 mp4/mov'
   }
-  return message
+  if (
+    /NO_EXCEEDS_CAPABILITIES|MediaCodecVideoRenderer|dolby-vision|Decoder failed|goldfish|hevc|dvhe/i.test(
+      message
+    )
+  ) {
+    return '当前设备无法播放该视频（杜比视界/HDR HEVC）。模拟器不支持该编码，请用安卓真机，或重新发送后再看。'
+  }
+  return '视频无法播放'
 }
 
 /** 下载地址没有后缀时，用 mediaType（如 mov）落到本地再播 */
@@ -166,7 +188,65 @@ async function resolvePlayableUri(url: string, mediaType?: string, headers?: Rec
   return result.uri
 }
 
-/** 全屏视频播放。不要放进透明 Modal / overflow:hidden，Android SurfaceView 会被挡住。 */
+/** 先解析 URI，再创建 player，避免 Android ExoPlayer Surface 在 Released 态被 setSurface。 */
+function PreparedVideoView({
+  uri,
+  onReady,
+  onError,
+}: {
+  uri: string
+  onReady: () => void
+  onError: (message: string) => void
+}) {
+  const player = useVideoPlayer(toVideoSource(uri), p => {
+    p.loop = false
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    const sub = player.addListener('statusChange', ({ status, error }) => {
+      if (cancelled) return
+      if (error) {
+        const msg = error.message || ''
+        if (/setSurface\(\) is valid only/i.test(msg)) return
+        onError(formatVideoError(msg))
+        return
+      }
+      if (status === 'readyToPlay') {
+        onReady()
+        try {
+          player.play()
+        } catch {
+          // player already released
+        }
+      }
+    })
+    return () => {
+      cancelled = true
+      sub.remove()
+      try {
+        player.pause()
+      } catch {
+        // player already released
+      }
+    }
+  }, [player, onReady, onError])
+
+  return (
+    <VideoView
+      player={player}
+      style={styles.fullscreenVideo}
+      contentFit="contain"
+      nativeControls
+      fullscreenOptions={{ enable: false }}
+      useExoShutter={false}
+      onFirstFrameRender={onReady}
+      {...(Platform.OS === 'android' ? { surfaceType: 'textureView' as const } : {})}
+    />
+  )
+}
+
+/** 全屏视频播放。VideoView 保持可见以免 Android Surface 被释放。 */
 function VideoPreview({
   url,
   mediaType,
@@ -178,32 +258,21 @@ function VideoPreview({
   headers?: Record<string, string>
   onClose: () => void
 }) {
-  const player = useVideoPlayer(null)
+  const [playUri, setPlayUri] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let cancelled = false
-
-    const sub = player.addListener('statusChange', ({ status, error }) => {
-      if (cancelled) return
-      if (error) {
-        setLoading(false)
-        setErrorMsg(formatVideoError(error.message))
-        return
-      }
-      if (status === 'readyToPlay') {
-        setLoading(false)
-        player.play()
-      }
-      if (status === 'loading') setLoading(true)
-    })
+    setPlayUri(null)
+    setErrorMsg(null)
+    setLoading(true)
 
     ;(async () => {
       try {
         const uri = await resolvePlayableUri(url, mediaType, headers)
         if (cancelled) return
-        await player.replaceAsync(toVideoSource(uri))
+        setPlayUri(uri)
       } catch (e: any) {
         if (!cancelled) {
           setLoading(false)
@@ -214,35 +283,32 @@ function VideoPreview({
 
     return () => {
       cancelled = true
-      sub.remove()
     }
-  }, [player, url, mediaType, headers])
+  }, [url, mediaType, headers])
 
-  const handleClose = () => {
-    player.pause()
-    onClose()
-  }
+  const handleReady = useCallback(() => setLoading(false), [])
+  const handleError = useCallback((message: string) => {
+    setLoading(false)
+    setErrorMsg(message)
+  }, [])
 
   return (
     <Modal
       visible
-      animationType="fade"
+      animationType={Platform.OS === 'android' ? 'none' : 'fade'}
       transparent={false}
       statusBarTranslucent
-      onRequestClose={handleClose}
+      onRequestClose={onClose}
     >
       <View style={styles.videoModal}>
-        <VideoView
-          player={player}
-          style={[styles.fullscreenVideo, loading && styles.hiddenVideo]}
-          contentFit="contain"
-          nativeControls={!loading}
-          fullscreenOptions={{ enable: true }}
-          {...(Platform.OS === 'android' ? { surfaceType: 'textureView' as const } : {})}
-        />
-        {loading && !errorMsg ? <ActivityIndicator color="#fff" size="large" /> : null}
+        {playUri && !errorMsg ? (
+          <PreparedVideoView uri={playUri} onReady={handleReady} onError={handleError} />
+        ) : null}
+        {loading && !errorMsg ? (
+          <ActivityIndicator color="#fff" size="large" style={styles.posterSpinner} />
+        ) : null}
         {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
-        <TouchableOpacity style={styles.closeBtn} onPress={handleClose}>
+        <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
           <Icons.Ionicons name="close" size={28} color="#fff" />
         </TouchableOpacity>
       </View>
@@ -381,17 +447,17 @@ export default function MediaMessage({ message }: Props) {
     [token]
   )
   const media = message.media
+  const isVideo = media ? isVideoMedia(media) : false
+  const uploading = message.uploadStatus === 'uploading'
   const [visible, setVisible] = useState(false)
   if (!media) return null
 
-  const isVideo = isVideoMedia(media)
-  const width = 200
-  const height = 150
-  const thumbUrl = firstMediaUrl(media)
+  const { width, height } = mediaThumbSize(message, isVideo)
   const playUrl = firstMediaUrl(media, true)
-  const uploading = message.uploadStatus === 'uploading'
+  const thumbUrl = firstMediaUrl(media)
+  const coverUri = !isVideo || isImageUrl(thumbUrl) ? thumbUrl || null : null
   const failed = message.uploadStatus === 'failed'
-  const imageHeaders = isLocalUri(thumbUrl) ? undefined : headers
+  const imageHeaders = isLocalUri(coverUri) ? undefined : headers
 
   return (
     <>
@@ -400,10 +466,14 @@ export default function MediaMessage({ message }: Props) {
         onPress={() => !uploading && !failed && setVisible(true)}
       >
         <View style={[styles.thumbWrap, { width, height }]}>
-          {isLocalUri(thumbUrl) || !isVideo || isImageUrl(thumbUrl) ? (
+          {coverUri ? (
             <Image
-              source={{ uri: thumbUrl, headers: imageHeaders }}
-              style={[styles.thumbImage, { width, height }, (uploading || failed) && styles.thumbDimmed]}
+              source={{ uri: coverUri, headers: imageHeaders }}
+              style={[
+                styles.thumbImage,
+                { width, height },
+                (uploading || failed) && styles.thumbDimmed,
+              ]}
               contentFit="cover"
               cachePolicy="memory-disk"
               transition={200}
@@ -499,10 +569,10 @@ const styles = StyleSheet.create({
     left: 0,
     width: SCREEN.width,
     height: SCREEN.height,
-    backgroundColor: '#000',
+    backgroundColor: 'transparent',
   },
-  hiddenVideo: {
-    opacity: 0,
+  posterSpinner: {
+    zIndex: 2,
   },
   errorText: {
     position: 'absolute',
