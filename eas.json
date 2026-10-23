@@ -1,24 +1,45 @@
 {
   "cli": {
-    "version": ">= 5.0.0",
-    "appVersionSource": "remote"
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote",
+    "promptToConfigurePushNotifications": false
   },
   "build": {
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "node": "20.19.3",
+      "env": {
+        "EXPO_PUBLIC_BASE_URL": "http://ark-im.dev.psyche2024.com",
+        "EXPO_PUBLIC_WS_URL": "ws://ark-im.dev.psyche2024.com"
+      },
+      "android": {
+        "buildType": "apk"
+      },
       "ios": {
         "simulator": false
       }
     },
     "preview": {
       "distribution": "internal",
+      "node": "20.19.3",
+      "env": {
+        "EXPO_PUBLIC_BASE_URL": "http://ark-im.dev.psyche2024.com",
+        "EXPO_PUBLIC_WS_URL": "ws://ark-im.dev.psyche2024.com"
+      },
+      "android": {
+        "buildType": "apk"
+      },
       "ios": {
         "simulator": false
       }
     },
     "production": {
+      "extends": "preview",
       "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
       "ios": {
         "image": "latest"
       }
