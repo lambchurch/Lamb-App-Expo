@@ -1,5 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy'
 
+import { API_BASE_URL } from './app-env'
 import apiSlice from './api'
 
 export const fileApiSlice = apiSlice.injectEndpoints({
@@ -46,7 +47,7 @@ export const {
 
 /** 使用 XHR 上传，便于回调进度（0-90，剩余留给分享接口） */
 export function uploadFileWithProgress({ file, token, onProgress }) {
-  const baseUrl = (process.env.EXPO_PUBLIC_BASE_URL || '').replace(/\/$/, '')
+  const baseUrl = API_BASE_URL
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${baseUrl}/api/im/member/files/upload`)
@@ -81,7 +82,7 @@ export function uploadFileWithProgress({ file, token, onProgress }) {
 
 /** 头像上传走 XHR，避免 fetch 在新架构下报 Unsupported FormDataPart */
 export function uploadAvatarWithXHR({ file, token }) {
-  const baseUrl = (process.env.EXPO_PUBLIC_BASE_URL || '').replace(/\/$/, '')
+  const baseUrl = API_BASE_URL
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${baseUrl}/api/member/avatar`)
@@ -168,7 +169,7 @@ export function resolveFileDownloadId({ fileId, hash, url } = {}) {
 }
 
 function toAbsoluteDownloadUrl(url, id) {
-  const baseUrl = (process.env.EXPO_PUBLIC_BASE_URL || '').replace(/\/$/, '')
+  const baseUrl = API_BASE_URL
   if (url && /\/files\/download\//i.test(url)) {
     if (/^https?:\/\//i.test(url)) return url
     return `${baseUrl}${url.startsWith('/') ? '' : '/'}${url}`

@@ -1,3 +1,4 @@
+import { WS_BASE_URL } from '@/services/app-env'
 import { WSMessage, SendMessagePayload } from '@/types/message'
 
 type MessageHandler = (message: WSMessage) => void
@@ -8,9 +9,6 @@ function isAuthRejectedClose(event: { code: number; reason?: string }) {
   const reason = String(event.reason || '')
   return event.code === 1006 && /403|401/.test(reason)
 }
-
-const WS_BASE_URL =
-  process.env.EXPO_PUBLIC_WS_URL || process.env.EXPO_PUBLIC_BASE_URL?.replace(/^http/, 'ws')
 
 class WebSocketService {
   private ws: WebSocket | null = null

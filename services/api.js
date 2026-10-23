@@ -3,10 +3,11 @@ import * as Linking from 'expo-linking'
 import { router } from 'expo-router'
 
 import NavigationService from '@/navigation/NavigationService'
+import { API_BASE_URL } from '@/services/app-env'
 import { userLogout } from '@/store/slices/user.slice'
 
 const baseQuery = fetchBaseQuery({
-  baseUrl: process.env.EXPO_PUBLIC_BASE_URL,
+  baseUrl: API_BASE_URL,
   timeout: 30000,
   prepareHeaders: (headers, { getState }) => {
     const token = getState().user.token

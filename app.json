@@ -40,7 +40,9 @@
       "permissions": [
         "CAMERA",
         "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE"
       ],
       "package": "com.psyche2024.connect",
       "versionCode": 1,
@@ -83,13 +85,16 @@
       "expo-sharing",
       "expo-secure-store",
       "expo-sqlite",
-      "react-native-compressor"
+      "react-native-compressor",
+      "./plugins/withCleartextTraffic"
     ],
     "extra": {
       "router": {},
       "eas": {
         "projectId": "bce22f83-cfdd-4ee0-bc1f-796e72a9fc83"
-      }
+      },
+      "apiBaseUrl": "http://ark-im.dev.psyche2024.com",
+      "wsUrl": "ws://ark-im.dev.psyche2024.com"
     }
   }
 }
