@@ -48,12 +48,7 @@ export default function GroupDetail() {
 
   const [
     updateGroupDetail,
-    {
-      data: updateData,
-      isSuccess: isUpdateSuccess,
-      isError: isUpdateError,
-      error: updateError,
-    },
+    { data: updateData, isSuccess: isUpdateSuccess, isError: isUpdateError, error: updateError },
   ] = useUpdateGroupDetailMutation()
   const groupDetailData = useMemo(() => {
     if (isSuccess && groupDetail) {
@@ -68,8 +63,6 @@ export default function GroupDetail() {
     const shown = participants.slice(0, 7)
     return [...shown, { isInvite: true }]
   }, [groupDetailData])
-  console.log('groupDetailData', groupDetailData)
-  console.log('userInfo', userInfo)
   const isManager = useMemo(() => {
     const myId = userInfo?.userId
     if (!myId) return false
@@ -380,7 +373,7 @@ export default function GroupDetail() {
           isError={isUpdateError}
           isSuccess={isUpdateSuccess}
           error={updateError?.data?.msg || '修改失败'}
-          message={'修改成功'}
+          message="修改成功"
         />
       )}
       <ShowWrapper

@@ -1,41 +1,56 @@
 import { FlashList } from '@shopify/flash-list'
-import { Link, Stack, useRouter } from 'expo-router'
-import { useState, useMemo } from 'react'
 import { Image } from 'expo-image'
+import { Stack, useRouter } from 'expo-router'
+import { useState, useMemo } from 'react'
 import { View, Text, Pressable, TextInput, TouchableOpacity } from 'react-native'
 
 import { EmptySearchList, Icons } from '@/components'
 import { useDebounce } from '@/hooks'
-import { useGetFriendsListQuery } from '@/services'
+import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
 import { screenOptionsHasTitleBack } from '@/utils'
 
-export default function SerachScreen() {
-  //? Props
+type SearchRow =
+  { type: 'header'; title: string } | { type: 'friend'; data: any } | { type: 'group'; data: any }
 
-  //? States
+export default function SerachScreen() {
   const [search, setSearch] = useState('')
   const router = useRouter()
-
-  //? Assets
   const debouncedSearch = useDebounce(search, 1200)
-  const { data, isLoading, error, isError, isSuccess } = useGetFriendsListQuery(undefined, {
-    skip: !debouncedSearch || search !== debouncedSearch, //没有验证则不发送请求
-  })
-  const filteredFriends = useMemo(() => {
-    if (!data?.data || !Array.isArray(data.data) || !debouncedSearch) {
-      return []
-    }
-    const data2 = data.data.filter(friend => {
-      const searchLower = debouncedSearch.toLowerCase()
-      const name = (friend.contactee.displayName || friend.contactee.nickname || '').toLowerCase()
-      // const description = (friend.description || '').toLowerCase()
-      return name.includes(searchLower)
-      // return name.includes(searchLower) || description.includes(searchLower)
-    })
-    return data2
-  }, [data, debouncedSearch])
+  const skip = !debouncedSearch || search !== debouncedSearch
+  const { data: friendData } = useGetFriendsListQuery(undefined, { skip })
+  const { data: groupData } = useGetGroupListQuery(undefined, { skip })
 
-  //? Handlers
+  const listData = useMemo(() => {
+    if (!debouncedSearch) return []
+    const keyword = debouncedSearch.toLowerCase()
+    const rows: SearchRow[] = []
+
+    const friends = Array.isArray(friendData?.data)
+      ? friendData.data.filter(friend => {
+          const name = (
+            friend.contactee?.displayName ||
+            friend.contactee?.nickname ||
+            ''
+          ).toLowerCase()
+          return name.includes(keyword)
+        })
+      : []
+
+    const groups = Array.isArray(groupData?.data)
+      ? groupData.data.filter(group => (group.name || '').toLowerCase().includes(keyword))
+      : []
+
+    if (friends.length) {
+      rows.push({ type: 'header', title: '好友' })
+      friends.forEach(friend => rows.push({ type: 'friend', data: friend }))
+    }
+    if (groups.length) {
+      rows.push({ type: 'header', title: '群组' })
+      groups.forEach(group => rows.push({ type: 'group', data: group }))
+    }
+    return rows
+  }, [friendData, groupData, debouncedSearch])
+
   const handleChange = value => {
     setSearch(value)
   }
@@ -43,11 +58,28 @@ export default function SerachScreen() {
   const handleRemoveSearch = () => {
     setSearch('')
   }
-  const goTodetails = (index: number) => {
-    router.push(`/friendDetail/${index}`)
+
+  const goToFriendDetail = (item: any) => {
+    router.push({
+      pathname: `/friendDetail/${item.id}`,
+      params: {
+        displayName: item.displayName || item.nickname || '好友',
+        avatar: item.avatar || '',
+        remark: item.desc || '',
+      },
+    })
   }
 
-  //? Render(s)
+  const goToGroupChat = (group: { id: number; name?: string; avatar?: string }) => {
+    router.push({
+      pathname: `/chats/groups/${group.id}`,
+      params: {
+        name: group.name || '群聊',
+        avatar: group.avatar || '',
+      },
+    })
+  }
+
   return (
     <>
       <Stack.Screen
@@ -73,34 +105,74 @@ export default function SerachScreen() {
         </View>
         <View style={{ flex: 1 }}>
           <FlashList
-            data={filteredFriends}
-            renderItem={({ item, index }) => {
+            data={listData}
+            estimatedItemSize={50}
+            getItemType={item => item.type}
+            keyExtractor={(item, index) => {
+              if (item.type === 'header') return `header-${item.title}`
+              if (item.type === 'friend') return `friend-${item.data?.contactee?.id ?? index}`
+              return `group-${item.data?.id ?? index}`
+            }}
+            ListEmptyComponent={debouncedSearch ? <EmptySearchList /> : null}
+            renderItem={({ item }) => {
+              if (item.type === 'header') {
+                return (
+                  <View className="px-4 py-3">
+                    <Text className="text-xs font-medium text-[#737373]">{item.title}</Text>
+                  </View>
+                )
+              }
+              if (item.type === 'friend') {
+                const contactee = item.data.contactee
+                return (
+                  <TouchableOpacity
+                    className="flex flex-row px-4 items-center bg-white"
+                    onPress={() => goToFriendDetail(contactee)}
+                  >
+                    <Image
+                      className="rounded-lg my-2"
+                      style={{ width: 36, height: 36 }}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      recyclingKey={contactee.avatar || `search-friend-${contactee.id}`}
+                      source={
+                        contactee.avatar
+                          ? { uri: contactee.avatar, width: 72, height: 72 }
+                          : require('@/assets/images/friends.png')
+                      }
+                    />
+                    <View className="flex-1 h-12 flex-row items-center ml-4 border-b border-[#000]/5">
+                      <Text className="text-base">
+                        {contactee.displayName || contactee.nickname || '未知好友'}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )
+              }
+              const group = item.data
               return (
                 <TouchableOpacity
                   className="flex flex-row px-4 items-center bg-white"
-                  onPress={() => goTodetails(item.contactee.id)}
+                  onPress={() => goToGroupChat(group)}
                 >
                   <Image
                     className="rounded-lg my-2"
                     style={{ width: 36, height: 36 }}
                     contentFit="cover"
                     cachePolicy="memory-disk"
-                    recyclingKey={item.contactee.avatar || `search-${item.contactee.id}`}
+                    recyclingKey={group.avatar || `search-group-${group.id}`}
                     source={
-                      item.contactee.avatar
-                        ? { uri: item.contactee.avatar, width: 72, height: 72 }
+                      group.avatar
+                        ? { uri: group.avatar, width: 72, height: 72 }
                         : require('@/assets/images/friends.png')
                     }
                   />
                   <View className="flex-1 h-12 flex-row items-center ml-4 border-b border-[#000]/5">
-                    <Text className="text-base">
-                      {item.contactee.displayName || item.contactee.nickname || '未知好友'}
-                    </Text>
+                    <Text className="text-base">{group.name || '未知群组'}</Text>
                   </View>
                 </TouchableOpacity>
               )
             }}
-            estimatedItemSize={50}
           />
         </View>
       </View>

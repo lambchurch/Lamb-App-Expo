@@ -12,8 +12,8 @@ import ionPeople from '@/assets/icons/ion_people.png'
 import scan from '@/assets/icons/scan.png'
 import { Icons, Search } from '@/components'
 import { useAppDispatch, useAppSelector, useVerify } from '@/hooks'
-import { Conversation } from '@/services/chat-db'
 import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
+import { Conversation } from '@/services/chat-db'
 import {
   loadConversationPreviews,
   removeConversation,
@@ -94,11 +94,11 @@ export default function StartScreen() {
         router.push('/scanner')
       },
     },
-    {
-      icon: exportPng,
-      text: '邀请好友',
-      onPress: () => {},
-    },
+    // {
+    //   icon: exportPng,
+    //   text: '邀请好友',
+    //   onPress: () => {},
+    // },
   ]
   const closeAllSwipeables = (exceptKey: string) => {
     swipeableRefs.forEach((ref, key) => {
@@ -181,7 +181,7 @@ export default function StartScreen() {
           onPress={() => setMenuShow(false)}
         >
           <Animated.View
-            className="h-36 w-28 bg-[#1677FF] absolute right-2 top-14 rounded-xl p-3 justify-between top-0"
+            className="h-32 w-28 bg-[#1677FF] absolute right-2 top-14 rounded-xl p-3 justify-between top-0"
             style={{
               opacity: fadeAnim,
               transform: [{ scale: scaleAnim }],

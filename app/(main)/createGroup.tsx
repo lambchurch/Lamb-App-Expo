@@ -175,13 +175,14 @@ export default function CreateGroupScreen() {
   }
   const handleComplete = () => {
     if (selected.length === 0 || isInviting) return
-    const formData = {}
+    const params = {}
 
     //后续要换个邀请接口，这里只是临时处理
-    formData.inviteesId = selected.map(user => user.id)
+    params.inviteesId = selected.map(user => user.id)
     if (isInviteMode) {
-      formData.groupId = inviteGroupId
-      inviteToGroupFn(formData)
+      params.groupId = Number(inviteGroupId)
+      console.log('params111', params)
+      inviteToGroupFn(params)
       return
     }
     if (selected.length === 1) {
@@ -200,8 +201,8 @@ export default function CreateGroupScreen() {
     }).then(res => {
       const group = res?.data?.data
       if (group?.id) {
-        formData.groupId = group.id
-        inviteToGroupFn(formData, () => router.replace('/friends'))
+        params.groupId = Number(group.id)
+        inviteToGroupFn(params, () => router.replace('/friends'))
         return
       }
       Alert.alert('发起群聊失败', res?.error?.data?.msg || '请稍后重试')
@@ -376,7 +377,9 @@ export default function CreateGroupScreen() {
             }}
             ListEmptyComponent={
               <View className="items-center py-16">
-                <Text className="text-sm text-[#999]">{search.trim() ? '没有找到好友' : '暂无好友'}</Text>
+                <Text className="text-sm text-[#999]">
+                  {search.trim() ? '没有找到好友' : '暂无好友'}
+                </Text>
               </View>
             }
           />

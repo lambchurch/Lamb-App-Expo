@@ -16,8 +16,12 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.psyche2024.connect",
       "infoPlist": {
-        "NSCameraUsageDescription": "This app uses the camera to take photos and videos in chat, and to scan barcodes and QR codes.",
-        "NSMicrophoneUsageDescription": "This app uses the microphone to record videos in chat.",
+        "CFBundleDevelopmentRegion": "zh-Hans",
+        "CFBundleAllowMixedLocalizations": true,
+        "CFBundleLocalizations": ["zh-Hans", "zh_CN", "en"],
+        "NSCameraUsageDescription": "用于聊天拍照、录像以及扫描二维码",
+        "NSMicrophoneUsageDescription": "用于聊天时录制视频",
+        "NSPhotoLibraryUsageDescription": "用于从相册选择图片或视频发送",
         "ITSAppUsesNonExemptEncryption": false,
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
@@ -45,8 +49,8 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow $(PRODUCT_NAME) to access your camera",
-          "microphonePermission": "Allow $(PRODUCT_NAME) to access your microphone",
+          "cameraPermission": "用于聊天拍照、录像以及扫描二维码",
+          "microphonePermission": "用于聊天时录制视频",
           "recordAudioAndroid": true
         }
       ],
@@ -61,6 +65,14 @@
         }
       ],
       "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "用于聊天拍照或录像",
+          "microphonePermission": "用于聊天时录制视频",
+          "photosPermission": "用于从相册选择图片或视频发送"
+        }
+      ],
       "expo-document-picker",
       "expo-sharing",
       "expo-secure-store",

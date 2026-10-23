@@ -293,6 +293,42 @@ export const toggleConversationPinned = createAsyncThunk(
   }
 )
 
+export const setConversationPin = createAsyncThunk(
+  'messages/setPinned',
+  async (
+    input: {
+      chatKey: string
+      pinned: boolean
+      dtype?: string
+      peerId?: number
+      name?: string
+      avatar?: string
+    },
+    { getState }
+  ) => {
+    const existing =
+      (getState() as RootStateLike).messages.conversationPreviews.find(
+        item => item.chatKey === input.chatKey
+      ) || (await getConversation(input.chatKey))
+
+    if (!existing) {
+      await upsertConversation({
+        chatKey: input.chatKey,
+        dtype: input.dtype || 'member',
+        peerId: input.peerId ?? 0,
+        name: input.name || '',
+        avatar: input.avatar || '',
+        lastMessage: '',
+        lastTime: Math.floor(Date.now() / 1000),
+        unread: 0,
+      })
+    }
+
+    await setConversationPinned(input.chatKey, input.pinned)
+    return await readPreviews(true)
+  }
+)
+
 export const toggleConversationMuted = createAsyncThunk(
   'messages/toggleMuted',
   async (chatKey: string, { getState }) => {
@@ -437,6 +473,9 @@ const messagesSlice = createSlice({
       applyPreviews(state, action.payload)
     })
     builder.addCase(toggleConversationPinned.fulfilled, (state, action) => {
+      applyPreviews(state, action.payload)
+    })
+    builder.addCase(setConversationPin.fulfilled, (state, action) => {
       applyPreviews(state, action.payload)
     })
     builder.addCase(toggleConversationMuted.fulfilled, (state, action) => {

@@ -1,7 +1,8 @@
 import { FlashList } from '@shopify/flash-list'
+import { Image } from 'expo-image'
+import * as ImagePicker from 'expo-image-picker'
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
 import { useState, useRef, useMemo, useCallback, useEffect } from 'react'
-import { Image } from 'expo-image'
 import {
   TouchableOpacity,
   Pressable,
@@ -23,12 +24,18 @@ import { useBindActiveChat, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
 import { useGetGroupDetailQuery } from '@/services'
-import { getChatKey, addMessage, updateMessage, loadOlderMessages } from '@/store/slices/messages.slice'
+import {
+  getChatKey,
+  addMessage,
+  updateMessage,
+  loadOlderMessages,
+} from '@/store/slices/messages.slice'
 import { WSMessage, SendMessagePayload } from '@/types/message'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
+
 import 'react-native-get-random-values'
 import * as DocumentPicker from 'expo-document-picker'
-import * as ImagePicker from 'expo-image-picker'
+
 import {
   resolvePickedFileName,
   uploadFileWithProgress,
@@ -142,10 +149,7 @@ export default function GroupChatScreen() {
     }
   }, [chatKey, messages, dispatch])
 
-  const { data: groupDetail } = useGetGroupDetailQuery(
-    { groupId },
-    { skip: !groupId }
-  )
+  const { data: groupDetail } = useGetGroupDetailQuery({ groupId }, { skip: !groupId })
   const { memberNameMap, memberAvatarMap } = useMemo(() => {
     const names = new Map<string, string>()
     const avatars = new Map<string, string>()
@@ -155,8 +159,7 @@ export default function GroupChatScreen() {
       const user = item?.contactee || item?.user || item
       const memberId = user?.id ?? item?.id
       if (!memberId) return
-      const name =
-        user?.displayName || user?.nickname || item?.displayName || item?.nickname
+      const name = user?.displayName || user?.nickname || item?.displayName || item?.nickname
       const avatar = user?.avatar || item?.avatar || ''
       if (name) names.set(String(memberId), name)
       if (avatar) avatars.set(String(memberId), avatar)
@@ -166,119 +169,130 @@ export default function GroupChatScreen() {
 
   const sendPickedMedia = useCallback(
     async (assets: ImagePicker.ImagePickerAsset[]) => {
-    if (!assets?.length) return
+      if (!assets?.length) return
 
-    if (!isConnected) {
-      Alert.alert('提示', '网络连接断开，请稍后重试')
-      return
-    }
-
-    const pending = assets.map(asset => {
-      const { uri, mimeType, fileName } = asset
-      const messageType: 'image' | 'video' =
-        mimeType?.startsWith('video/') || asset.type === 'video' ? 'video' : 'image'
-      const ext = messageType === 'video' ? 'mp4' : 'jpg'
-      const name = fileName || `${messageType}_${Date.now()}.${ext}`
-      const mediaType = name.split('.').pop()
-      const id = uuidv4()
-      const placeholder: WSMessage = {
-        id,
-        createdAt: Math.floor(Date.now() / 1000),
-        destination: groupId,
-        source: currentUserId,
-        dtype: 'group',
-        ctype: 'media',
-        media: {
-          thumbnail: uri,
-          hd: uri,
-          original: uri,
-          type: messageType,
-          mediaType,
-        },
-        uploadStatus: 'uploading',
-        uploadProgress: 0,
+      if (!isConnected) {
+        Alert.alert('提示', '网络连接断开，请稍后重试')
+        return
       }
-      dispatch(addMessage(placeholder))
-      return { id, uri, mimeType, name, messageType, mediaType }
-    })
 
-    setTimeout(() => {
-      flashListRef.current?.scrollToEnd({ animated: true })
-    }, 80)
-
-    for (const item of pending) {
-      const patchBase = {
-        id: item.id,
-        dtype: 'group' as const,
-        destination: groupId,
-        source: currentUserId,
-      }
-      let lastProgress = -1
-      try {
-        const uploadResult = await uploadFileWithProgress({
-          file: { uri: item.uri, name: item.name, type: item.mimeType || 'image/jpeg' } as any,
-          token,
-          onProgress: (progress: number) => {
-            const rounded = Math.round(progress / 5) * 5
-            if (rounded === lastProgress) return
-            lastProgress = rounded
-            dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: rounded } }))
-          },
-        })
-
-        dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: 92 } }))
-
-        const shareResult = await createShareFile({
-          body: {
-            fileId: uploadResult.data.fileId,
-            receiverId: groupId,
-          },
-        }).unwrap()
-
-        const fileDataResult = await getSharedFile({
-          sharedId: shareResult.data.sharedId,
-        })
-
-        const fileUrl: string = fileDataResult.data.data.url
-        const mediaType = fileDataResult.data.data.name?.split('.').pop() || item.mediaType
-
-        dispatch(
-          updateMessage({
-            ...patchBase,
-            patch: {
-              uploadStatus: 'done',
-              uploadProgress: 100,
-              media: {
-                thumbnail: fileUrl,
-                hd: fileUrl,
-                original: fileUrl,
-                type: item.messageType,
-                mediaType,
-              },
-            },
-          })
-        )
-
-        sendMessage({
-          id: item.id,
+      const pending = assets.map(asset => {
+        const { uri, mimeType, fileName } = asset
+        const messageType: 'image' | 'video' =
+          mimeType?.startsWith('video/') || asset.type === 'video' ? 'video' : 'image'
+        const ext = messageType === 'video' ? 'mp4' : 'jpg'
+        const name = fileName || `${messageType}_${Date.now()}.${ext}`
+        const mediaType = name.split('.').pop()
+        const id = uuidv4()
+        const placeholder: WSMessage = {
+          id,
+          createdAt: Math.floor(Date.now() / 1000),
           destination: groupId,
           source: currentUserId,
           dtype: 'group',
           ctype: 'media',
           media: {
-            thumbnail: fileUrl,
-            hd: fileUrl,
-            original: fileUrl,
-            type: item.messageType,
+            thumbnail: uri,
+            hd: uri,
+            original: uri,
+            type: messageType,
             mediaType,
           },
-        })
-      } catch (err) {
-        __DEV__ && console.warn('[upload] 单文件上传异常:', err)
-        dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+          uploadStatus: 'uploading',
+          uploadProgress: 0,
+        }
+        dispatch(addMessage(placeholder))
+        return { id, uri, mimeType, name, messageType, mediaType }
+      })
+
+      setTimeout(() => {
+        flashListRef.current?.scrollToEnd({ animated: true })
+      }, 80)
+
+      for (const item of pending) {
+        const patchBase = {
+          id: item.id,
+          dtype: 'group' as const,
+          destination: groupId,
+          source: currentUserId,
+        }
+        let lastProgress = -1
+        try {
+          const uploadResult = await uploadFileWithProgress({
+            file: { uri: item.uri, name: item.name, type: item.mimeType || 'image/jpeg' } as any,
+            token,
+            onProgress: (progress: number) => {
+              const rounded = Math.round(progress / 5) * 5
+              if (rounded === lastProgress) return
+              lastProgress = rounded
+              dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: rounded } }))
+            },
+          })
+
+          dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: 92 } }))
+
+          const shareResult = await createShareFile({
+            body: {
+              fileId: uploadResult.data.fileId,
+              groupId,
+            },
+          }).unwrap()
+
+          const fileDataResult = await getSharedFile({
+            sharedId: shareResult.data.sharedId,
+          })
+
+          const fileUrl: string = fileDataResult.data.data.url
+          const mediaType = fileDataResult.data.data.name?.split('.').pop() || item.mediaType
+
+          dispatch(
+            updateMessage({
+              ...patchBase,
+              patch: {
+                uploadStatus: 'done',
+                uploadProgress: 100,
+                media: {
+                  thumbnail: fileUrl,
+                  hd: fileUrl,
+                  original: fileUrl,
+                  type: item.messageType,
+                  mediaType,
+                },
+              },
+            })
+          )
+
+          sendMessage({
+            id: item.id,
+            destination: groupId,
+            source: currentUserId,
+            dtype: 'group',
+            ctype: 'media',
+            media: {
+              thumbnail: fileUrl,
+              hd: fileUrl,
+              original: fileUrl,
+              type: item.messageType,
+              mediaType,
+            },
+          })
+        } catch (err) {
+          __DEV__ && console.warn('[upload] 单文件上传异常:', err)
+          dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+        }
       }
-    }
-  }, [isConnected, groupId, currentUserId, token, dispatch, sendMessage, createShareFile, getSharedFile])
+    },
+    [
+      isConnected,
+      groupId,
+      currentUserId,
+      token,
+      dispatch,
+      sendMessage,
+      createShareFile,
+      getSharedFile,
+    ]
+  )
 
   /**
    * 选择并上传多个图片/视频
@@ -393,7 +407,7 @@ export default function GroupChatScreen() {
         const shareResult = await createShareFile({
           body: {
             fileId: uploadResult.data.fileId,
-            groupId: groupId,
+            groupId,
           },
         }).unwrap()
 
@@ -438,7 +452,16 @@ export default function GroupChatScreen() {
         dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
       }
     }
-  }, [isConnected, groupId, currentUserId, token, dispatch, sendMessage, createShareFile, getSharedFile])
+  }, [
+    isConnected,
+    groupId,
+    currentUserId,
+    token,
+    dispatch,
+    sendMessage,
+    createShareFile,
+    getSharedFile,
+  ])
 
   const handleSendMessage = useCallback(() => {
     if (!inputText.trim()) {

@@ -1,24 +1,45 @@
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Image } from 'expo-image'
 import { TouchableOpacity, View, Text, ScrollView, Switch, Alert } from 'react-native'
 
 import Icons from '@/components/common/Icons'
+import { useAppDispatch, useAppSelector } from '@/hooks'
 import { useQuitGroupMutation } from '@/services'
+import {
+  getChatKey,
+  loadConversationPreviews,
+  setConversationPin,
+} from '@/store/slices/messages.slice'
 import { screenOptionsHasTitleBack } from '@/utils'
 
 export default function FriendSettings() {
   const router = useRouter()
+  const dispatch = useAppDispatch()
   const { id, displayName, avatar } = useLocalSearchParams()
+  const groupId = Number(id)
   const [quitGroup, { data, isSuccess, isError, isLoading, error }] = useQuitGroupMutation()
-  // 置顶聊天状态
-  const [isPinned, setIsPinned] = useState(false)
+  const chatKey = useMemo(() => (groupId ? getChatKey('group', groupId) : ''), [groupId])
+  const isPinned = useAppSelector(state =>
+    Boolean(state.messages?.conversationPreviews?.find(item => item.chatKey === chatKey)?.pinned)
+  )
 
-  // 处理置顶聊天切换
+  useEffect(() => {
+    dispatch(loadConversationPreviews())
+  }, [dispatch])
+
   const handleTogglePin = value => {
-    setIsPinned(value)
-    // TODO: 调用 API 更新置顶状态
-    console.log('置顶状态:', value ? '已置顶' : '取消置顶')
+    if (!chatKey) return
+    dispatch(
+      setConversationPin({
+        chatKey,
+        pinned: value,
+        dtype: 'group',
+        peerId: groupId,
+        name: Array.isArray(displayName) ? displayName[0] : displayName,
+        avatar: Array.isArray(avatar) ? avatar[0] : avatar,
+      })
+    )
   }
 
   // 处理删除好友

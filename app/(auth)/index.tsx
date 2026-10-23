@@ -24,7 +24,7 @@ export default function StartScreen() {
       </View>
       <View className="bg-white h-2/6 px-10 pt-10">
         <LoginBtn
-          onPress={() => router.push('/login')}
+          onPress={() => router.replace('/login')}
           className="mt-5 bg-[#1A77F2]"
           textClassName="text-white"
         >
