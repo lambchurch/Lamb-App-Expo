@@ -1,21 +1,19 @@
 import { yupResolver } from '@hookform/resolvers/yup'
 import { Link, Stack, useRouter } from 'expo-router'
 import md5 from 'md5'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
-import { Image } from 'expo-image'
 import { Text, View, ScrollView } from 'react-native'
 
 import {
   LoginBtn,
-  Button,
   HandleResponse,
   TextField,
   PhoneInputField,
   CheckBoxField,
 } from '@/components'
 import { useAppDispatch } from '@/hooks'
-import { useCreateUserMutation } from '@/services'
+import { useCreateUserMutation, useLoginMutation, userApiSlice } from '@/services'
 import { userLogin } from '@/store'
 import { registerSchema, screenDefaultOptions } from '@/utils'
 
@@ -26,6 +24,8 @@ export default function RegisterScreen() {
 
   //? Create User
   const [createUser, { data, isSuccess, isError, isLoading, error }] = useCreateUserMutation()
+  const [login, { isLoading: isLoginLoading }] = useLoginMutation()
+  const pendingCredentials = useRef(null)
 
   //? Form Hook
   const {
@@ -39,9 +39,10 @@ export default function RegisterScreen() {
       userName: '',
       cellPhone: '18878671234',
       vcode: '847694',
+      displayName: '',
       // pwd: '123456',
       // email: 'e.udyvneq@cunzqpqd.mp',
-      email:'',
+      email: '',
       // confirmPassword: '123456',
     },
   })
@@ -52,24 +53,34 @@ export default function RegisterScreen() {
   }, [])
 
   //? Handlers
-  const onSubmit = async({ userName, email, pwd, vcode, cellPhone }) => {
+  const onSubmit = async ({ userName, email, pwd, vcode, cellPhone, displayName }) => {
     if (userName && email && pwd) {
       const encryptedPassword = md5(pwd)
-      console.log('Register', { userName, email, pwd: encryptedPassword, cellPhone, vcode }) 
+      const phone = String(cellPhone || '').replace(/\s+/g, '')
+      pendingCredentials.current = { mobile: phone, password: encryptedPassword }
       await createUser({
-        body: { userName, email, pwd: encryptedPassword, cellPhone, vcode },
+        body: { userName, email, pwd: encryptedPassword, cellPhone: phone, vcode, displayName },
       })
-  
     }
-
   }
 
-  const onSuccess = () => {
-    // dispatch(userLogin(data.data.token))
-    // console.log('Register Success')
-
+  const onSuccess = async () => {
+    const creds = pendingCredentials.current
+    try {
+      if (creds) {
+        const loginRes = await login({ body: creds }).unwrap()
+        const token = loginRes?.data?.token
+        if (token) {
+          await dispatch(userLogin(token)).unwrap()
+          await dispatch(
+            userApiSlice.endpoints.getUserInfo.initiate(undefined, { forceRefetch: true })
+          ).unwrap()
+        }
+      }
+    } catch {
+      // 自动登录失败不打断注册流程，也不弹出登录提示
+    }
     router.push('/invitationCode')
-    // router.back()
   }
 
   return (
@@ -84,7 +95,7 @@ export default function RegisterScreen() {
         <HandleResponse
           isError={isError}
           isSuccess={isSuccess}
-          error={'注册发生异常'}
+          error="注册发生异常"
           message={data?.msg}
           onSuccess={onSuccess}
         />
@@ -103,6 +114,12 @@ export default function RegisterScreen() {
               errors={formErrors.cellPhone}
               placeholder="请输入手机号码"
               name="cellPhone"
+              control={control}
+            />
+            <TextField
+              errors={formErrors.displayName}
+              placeholder="请输入昵称"
+              name="displayName"
               control={control}
             />
             <TextField
@@ -132,7 +149,7 @@ export default function RegisterScreen() {
               name="confirmPassword"
               control={control}
             />
-            <LoginBtn isLoading={isLoading} onPress={handleSubmit(onSubmit)}>
+            <LoginBtn isLoading={isLoading || isLoginLoading} onPress={handleSubmit(onSubmit)}>
               完成
             </LoginBtn>
             <View className="pt-2">

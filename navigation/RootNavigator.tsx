@@ -1,6 +1,8 @@
 import { router, usePathname } from 'expo-router'
 import { Stack } from 'expo-router/stack'
 import { useEffect } from 'react'
+import { Platform } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import NavigationService from './NavigationService'
 
@@ -23,6 +25,7 @@ const AUTH_LANDING_ROUTES = ['/', '/index', '/login', '/verificationlogin']
 const RootNavigator = () => {
   const isVerify = useVerify()
   const pathname = usePathname()
+  const insets = useSafeAreaInsets()
 
   useEffect(() => {
     NavigationService.setCurrentPath(pathname)
@@ -48,7 +51,18 @@ const RootNavigator = () => {
   }, [isVerify, pathname])
 
   return (
-    <Stack>
+    <Stack
+      screenOptions={{
+        statusBarTranslucent: false,
+        ...(Platform.OS === 'android'
+          ? {
+              headerStatusBarHeight: insets.top,
+              statusBarStyle: 'dark',
+              statusBarBackgroundColor: '#ffffff',
+            }
+          : {}),
+      }}
+    >
       <Stack.Screen
         name="(auth)/index"
         options={{

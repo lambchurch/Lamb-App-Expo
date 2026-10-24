@@ -1,5 +1,7 @@
 import { createAction, createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit'
 
+import { userLogout } from './user.slice'
+
 import {
   Conversation,
   deleteConversationData,
@@ -7,6 +9,7 @@ import {
   listConversations,
   listMessages,
   persistChatMessage,
+  previewFromMessage,
   setConversationMuted,
   setConversationPinned,
   updateMessageRecord,
@@ -17,8 +20,6 @@ import { friendsApiSlice } from '@/services/friends.service'
 import { groupApiSlice } from '@/services/group.service'
 import { userApiSlice } from '@/services/user.service'
 import { WSMessage } from '@/types/message'
-
-import { userLogout } from './user.slice'
 
 export type UpdateMessagePayload = {
   id: string
@@ -62,10 +63,7 @@ function nextPreviewGen() {
   return previewWriteGen
 }
 
-function applyPreviews(
-  state: MessagesState,
-  payload: { previews: Conversation[]; gen: number }
-) {
+function applyPreviews(state: MessagesState, payload: { previews: Conversation[]; gen: number }) {
   if (payload.gen !== previewWriteGen) return
   if (payload.gen < state.previewGen) return
   state.previewGen = payload.gen
@@ -77,12 +75,58 @@ async function readPreviews(afterWrite = false) {
   return { previews: await listConversations(), gen }
 }
 
+function bumpPreview(
+  state: MessagesState,
+  input: {
+    chatKey: string
+    dtype: string
+    peerId: number
+    lastMessage?: string
+    lastTime?: number
+    name?: string
+    avatar?: string
+  }
+) {
+  const now = input.lastTime || Math.floor(Date.now() / 1000)
+  state.previewGen = nextPreviewGen()
+  const idx = state.conversationPreviews.findIndex(item => item.chatKey === input.chatKey)
+  const current =
+    idx === -1
+      ? {
+          chatKey: input.chatKey,
+          dtype: input.dtype,
+          peerId: input.peerId,
+          name: input.name || '',
+          avatar: input.avatar || '',
+          lastMessage: input.lastMessage || '',
+          lastTime: now,
+          unread: 0,
+          pinned: false,
+          muted: false,
+          updatedAt: now,
+        }
+      : {
+          ...state.conversationPreviews[idx],
+          lastMessage: input.lastMessage || state.conversationPreviews[idx].lastMessage,
+          lastTime: Math.max(now, state.conversationPreviews[idx].lastTime),
+          name: input.name || state.conversationPreviews[idx].name,
+          avatar: input.avatar || state.conversationPreviews[idx].avatar,
+          updatedAt: now,
+        }
+  const rest =
+    idx === -1 ? state.conversationPreviews : state.conversationPreviews.filter((_, i) => i !== idx)
+  const pinned = rest.filter(item => item.pinned)
+  const unpinned = rest.filter(item => !item.pinned)
+  state.conversationPreviews = current.pinned
+    ? [current, ...pinned, ...unpinned]
+    : [...pinned, current, ...unpinned]
+}
+
 const applyMessagePatch = createAction<UpdateMessagePayload>('messages/applyMessagePatch')
 
 function currentUserIdFromState(state: RootStateLike) {
   return userApiSlice.endpoints.getUserInfo.select()(state as any)?.data?.data?.userId as
-    | number
-    | undefined
+    number | undefined
 }
 
 function resolvePeerMeta(state: RootStateLike, dtype: string, peerId: number) {
@@ -138,7 +182,8 @@ export const addMessage = createAsyncThunk(
     const chatKey = getChatKey(message.dtype, message.destination, message.source)
     const peerId = peerIdFromMessage(message, currentUserId)
     const existing = state.messages.conversationPreviews.find(item => item.chatKey === chatKey)
-    const activeMeta = state.messages.activeChatKey === chatKey ? state.messages.activeChatMeta : null
+    const activeMeta =
+      state.messages.activeChatKey === chatKey ? state.messages.activeChatMeta : null
     const resolved = resolvePeerMeta(state, message.dtype, peerId)
 
     try {
@@ -176,7 +221,7 @@ export const updateMessage = createAsyncThunk(
 
 export const loadConversationPreviews = createAsyncThunk(
   'messages/loadConversationPreviews',
-  async () => readPreviews()
+  async () => readPreviews(true)
 )
 
 /** 把离线历史按私聊 / 群聊写入本地，并累计未读 */
@@ -445,6 +490,23 @@ const messagesSlice = createSlice({
     },
   },
   extraReducers: builder => {
+    builder.addCase(addMessage.pending, (state, action) => {
+      const raw = action.meta.arg
+      const message: WSMessage = { ...raw }
+      if (message.createdAt > 1e12) {
+        message.createdAt = Math.floor(message.createdAt / 1000)
+      }
+      const currentUserId = raw.currentUserId
+      bumpPreview(state, {
+        chatKey: getChatKey(message.dtype, message.destination, message.source),
+        dtype: message.dtype,
+        peerId: peerIdFromMessage(message, currentUserId),
+        lastMessage: previewFromMessage(message),
+        lastTime: message.createdAt,
+        name: raw.name,
+        avatar: raw.avatar,
+      })
+    })
     builder.addCase(applyMessagePatch, (state, action) => {
       const { id, dtype, destination, source, patch } = action.payload
       const chatKey = getChatKey(dtype, destination, source)

@@ -13,6 +13,7 @@ export const registerSchema = Yup.object().shape({
   email: Yup.string().required('账户邮箱必填').email('请输入正确邮箱'),
   vcode: Yup.string().required('请输入验证码'),
   cellPhone: Yup.string().required('请输入手机号'),
+  displayName: Yup.string().trim().required('请输入昵称'),
   pwd: Yup.string().required('请输入登录密码').min(6, '密码长度最小6位'),
   confirmPassword: Yup.string()
     .required('请再次输入确认密码')

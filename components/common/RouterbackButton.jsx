@@ -9,9 +9,14 @@ export default function RouterbackButton(props) {
   if (!router.canGoBack()) return null
 
   return (
-    <Pressable onPress={() => router.back()} hitSlop={12} className="h-5 w-10 items-center justify-center">
+    <Pressable
+      onPress={() => router.back()}
+      hitSlop={12}
+      className="items-center justify-center"
+      style={{ minWidth: 48, height: 44, paddingHorizontal: 4 }}
+    >
       {isText ? (
-        <Text style={{ fontSize: 20, color: '#000' }}>返回</Text>
+        <Text style={{ fontSize: 17, color: '#000' }}>返回</Text>
       ) : (
         <Icons.AntDesign name="left" size={20} className="icon text-black" />
       )}

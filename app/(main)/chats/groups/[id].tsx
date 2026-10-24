@@ -682,6 +682,7 @@ export default function GroupChatScreen() {
                 <TextInput
                   className="flex-1 mx-2 px-4 bg-gray-100  rounded-full"
                   placeholder="发消息..."
+                  placeholderTextColor="#9CA3AF"
                   value={inputText}
                   onChangeText={setInputText}
                   multiline={false}

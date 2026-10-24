@@ -1,39 +1,47 @@
 import { useRouter, Stack } from 'expo-router'
-import React from 'react'
+import { useRef, useState } from 'react'
 import { View, StyleSheet, Alert } from 'react-native'
 
 import BarcodeScanner from '@/components/BarcodeScanner'
+import { useJoinOrgMutation } from '@/services'
 import { screenOptionsHasTitleBack } from '@/utils'
-const ScannerScreen = () => {
+
+function parseInviteCode(raw: string) {
+  try {
+    const parsed = JSON.parse(raw)
+    if (parsed?.code) return String(parsed.code)
+  } catch {
+    // 纯邀请码
+  }
+  return String(raw || '').trim()
+}
+
+export default function ScannerScreen() {
   const router = useRouter()
+  const joiningRef = useRef(false)
+  const [scanKey, setScanKey] = useState(0)
+  const [joinOrg] = useJoinOrgMutation()
 
-  const handleBarCodeScanned = ({ type, data }) => {
-    Alert.alert(
-      '扫码结果',
-      `类型: ${type}\n数据: ${data}`,
-      [
-        {
-          text: '确定',
-          onPress: () => {},
-        },
-        {
-          text: '再次扫描',
-          onPress: () => {}, // 重新扫描已在组件内部处理
-        },
-      ],
-      {
-        cancelable: true, // Android 特有，是否可以通过点击外部关闭
-        onDismiss: () => {}, // Android 特有，对话框关闭时的回调
-      }
-    )
+  const handleBarCodeScanned = async ({ data }: { type?: string; data: string }) => {
+    if (joiningRef.current) return
+    const code = parseInviteCode(data)
+    if (!code) {
+      Alert.alert('提示', '未识别到邀请码', [
+        { text: '再次扫描', onPress: () => setScanKey(key => key + 1) },
+      ])
+      return
+    }
 
-    // 处理特定类型的二维码
-    console.log('扫码类型:', type)
-    console.log('扫码数据:', data)
-
-    // 示例：如果是网址，可以打开浏览器
-    if (data.startsWith('http')) {
-      // 可以使用 Linking.openURL(data) 打开链接
+    joiningRef.current = true
+    try {
+      await joinOrg({ code }).unwrap()
+      Alert.alert('提示', '加入组织成功', [{ text: '确定', onPress: () => router.back() }])
+    } catch (err: any) {
+      Alert.alert('提示', err?.data?.msg || err?.msg || '加入组织失败', [
+        { text: '再次扫描', onPress: () => setScanKey(key => key + 1) },
+      ])
+    } finally {
+      joiningRef.current = false
     }
   }
 
@@ -46,7 +54,7 @@ const ScannerScreen = () => {
         }}
       />
       <View style={styles.container}>
-        <BarcodeScanner onBarCodeScanned={handleBarCodeScanned} />
+        <BarcodeScanner key={scanKey} onBarCodeScanned={handleBarCodeScanned} />
       </View>
     </>
   )
@@ -58,5 +66,3 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
   },
 })
-
-export default ScannerScreen

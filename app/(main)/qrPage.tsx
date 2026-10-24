@@ -1,48 +1,73 @@
-import { useRouter, Stack } from 'expo-router'
-import React, { useEffect, useRef, useState } from 'react'
 import { Image } from 'expo-image'
-import { View, StyleSheet, Alert, Text } from 'react-native'
+import { Stack } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { View, StyleSheet, Text, ActivityIndicator } from 'react-native'
 import QRCode from 'react-native-qrcode-svg'
 
-import BarcodeScanner from '@/components/BarcodeScanner'
+import { Button } from '@/components/common/Buttons'
+import { useGetInviteCodeMutation, useRenewInviteCodeMutation } from '@/services'
 import { screenOptionsHasTitleBack } from '@/utils'
-const QrPageScreen = () => {
-  const router = useRouter()
-  const qrcode = '765965'
-  const [time, setTime] = useState(60)
-  const [key, setKey] = useState(0)
-  const timerRef = useRef<NodeJS.Timeout | null>(null)
 
-  // 计算过期时间戳 (当前时间 + 60秒)
-  const getExpiryTime = () => {
-    return Date.now() + 60000 // 60秒后过期
+const POLL_INTERVAL_MS = 60_000
+
+type InvitePayload = {
+  code: string
+  life: number
+  orgName: string
+}
+
+function parseInvitePayload(res: any): InvitePayload | null {
+  const payload = res?.data?.data ?? res?.data
+  const code = payload?.code
+  if (!code) return null
+  const life = Number(payload.life)
+  return {
+    code: String(code),
+    life: Number.isFinite(life) ? life : 0,
+    orgName: payload?.org?.name || '我的小组',
   }
-  const [expiryTime, setExpiryTime] = useState(getExpiryTime())
-  useEffect(() => {
-    // 启动倒计时
-    timerRef.current = setInterval(() => {
-      setTime(prevTime => {
-        if (prevTime <= 1) {
-          // 当倒计时结束时，重置为60秒
-          setKey(prevKey => prevKey + 1)
-          setExpiryTime(getExpiryTime())
-          return 60
-        }
-        return prevTime - 1
-      })
-    }, 1000)
+}
 
-    // 清理定时器
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-      }
-    }
+export default function QrPageScreen() {
+  const [invite, setInvite] = useState<InvitePayload | null>(null)
+  const [noPermission, setNoPermission] = useState(false)
+  const fetchingRef = useRef(false)
+  const inviteRef = useRef<InvitePayload | null>(null)
+  const [getInviteCode, { isLoading }] = useGetInviteCodeMutation()
+  const [renewInviteCode, { isLoading: isRenewing }] = useRenewInviteCodeMutation()
+
+  inviteRef.current = invite
+
+  const applyInvite = useCallback((payload: InvitePayload | null) => {
+    setInvite(payload)
+    setNoPermission(!payload)
   }, [])
-  const qrContent = JSON.stringify({
-    code: qrcode,
-    expiry: expiryTime,
-  })
+
+  const fetchInvite = useCallback(
+    async (renew = false) => {
+      if (fetchingRef.current) return
+      fetchingRef.current = true
+      try {
+        const res = renew ? await renewInviteCode().unwrap() : await getInviteCode().unwrap()
+        applyInvite(parseInvitePayload(res))
+      } catch {
+        if (!inviteRef.current) applyInvite(null)
+      } finally {
+        fetchingRef.current = false
+      }
+    },
+    [applyInvite, getInviteCode, renewInviteCode]
+  )
+
+  useEffect(() => {
+    fetchInvite(false)
+    const timer = setInterval(() => {
+      fetchInvite(false)
+    }, POLL_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [fetchInvite])
+
+  const qrValue = invite?.code ? JSON.stringify({ code: invite.code }) : ''
 
   return (
     <>
@@ -53,41 +78,54 @@ const QrPageScreen = () => {
         }}
       />
       <View style={styles.container}>
-        <View className="flex-row items-center justify-center">
-          <Image
-            source={require('@/assets/images/friends.png')} // 静态资源路径
-            style={{ width: 44, height: 44 }}
-            className="inline-block  mb-1"
-          />
-          <Text className="text-xl font-semibold ml-4">我的小组</Text>
-        </View>
-        <View className=" items-center justify-center mt-10 mb-8">
-          <QRCode
-            key={key}
-            value={qrContent} // 二维码内容
-            size={224} // 56 * 4 (对应 w-56)
-            color="#000000"
-            backgroundColor="#ffffff"
-          />
-        </View>
-        <View className="items-center w-full flex-row justify-between px-14">
-          {qrcode.split('').map((item, index) => {
-            return (
-              <Text className=" color-[#1677FF] font-semibold" style={{ fontSize: 32 }} key={index}>
-                {item}
-              </Text>
-            )
-          })}
-        </View>
-        <View className="flex-row w-full items-center justify-center mt-3">
-          <Text style={styles.boldfont}>扫一扫</Text>
-          <Text style={styles.normarlfont}>或</Text>
-          <Text style={styles.boldfont}>输入邀请码</Text>
-          <Text style={styles.normarlfont}>加入组织</Text>
-        </View>
-        <View className="w-full items-center justify-center mt-32">
-          <Text className="color-[#5B5B5B]">{time}s后刷新</Text>
-        </View>
+        {isLoading && !invite ? (
+          <ActivityIndicator color="#1677FF" />
+        ) : noPermission || !invite ? (
+          <Text className="text-[#5B5B5B] text-base">暂无邀请权限</Text>
+        ) : (
+          <>
+            <View className="flex-row items-center justify-center">
+              <Image
+                source={require('@/assets/images/friends.png')}
+                style={{ width: 44, height: 44 }}
+                className="inline-block mb-1"
+              />
+              <Text className="text-xl font-semibold ml-4">{invite.orgName}</Text>
+            </View>
+            <View className="items-center justify-center mt-10 mb-8">
+              <QRCode
+                key={invite.code}
+                value={qrValue}
+                size={224}
+                color="#000000"
+                backgroundColor="#ffffff"
+              />
+            </View>
+            <View className="items-center w-full flex-row justify-between px-14">
+              {invite.code.split('').map((item, index) => (
+                <Text
+                  className="color-[#1677FF] font-semibold"
+                  style={{ fontSize: 32 }}
+                  key={index}
+                >
+                  {item}
+                </Text>
+              ))}
+            </View>
+            <View className="flex-row w-full items-center justify-center mt-3">
+              <Text style={styles.boldfont}>扫一扫</Text>
+              <Text style={styles.normarlfont}>或</Text>
+              <Text style={styles.boldfont}>输入邀请码</Text>
+              <Text style={styles.normarlfont}>加入组织</Text>
+            </View>
+            <View className="w-full items-center justify-center mt-24">
+              <Text className="color-[#5B5B5B] mb-6">剩余可用次数：{invite.life}</Text>
+              <Button onPress={() => fetchInvite(true)} isLoading={isRenewing}>
+                强制刷新
+              </Button>
+            </View>
+          </>
+        )}
       </View>
     </>
   )
@@ -98,6 +136,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'white',
     justifyContent: 'center',
+    alignItems: 'center',
   },
   boldfont: {
     fontWeight: 600,
@@ -112,5 +151,3 @@ const styles = StyleSheet.create({
     color: '#181818',
   },
 })
-
-export default QrPageScreen

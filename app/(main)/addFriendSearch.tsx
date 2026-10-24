@@ -1,7 +1,7 @@
 import { FlashList } from '@shopify/flash-list'
+import { Image } from 'expo-image'
 import { Link, Stack, useRouter } from 'expo-router'
 import { useState, useMemo } from 'react'
-import { Image } from 'expo-image'
 import { View, Text, Pressable, TextInput, TouchableOpacity } from 'react-native'
 
 import { EmptySearchList, Icons, PageLoading } from '@/components'
@@ -70,6 +70,7 @@ export default function SerachScreen() {
             <TextInput
               className="flex-grow p-1 text-left bg-transparent outline-none input focus:border-none"
               placeholder="用户名称"
+              placeholderTextColor="#9CA3AF"
               type="text"
               value={search}
               onChangeText={handleChange}

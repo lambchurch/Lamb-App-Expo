@@ -2,7 +2,7 @@ import { FlashList } from '@shopify/flash-list'
 import dayjs from 'dayjs'
 import { Image } from 'expo-image'
 import { Stack, useFocusEffect, useRouter } from 'expo-router'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TouchableOpacity, View, Text, Animated } from 'react-native'
 import Swipeable from 'react-native-gesture-handler/Swipeable'
 
@@ -38,6 +38,8 @@ export default function StartScreen() {
   const conversationPreviews = useAppSelector(
     (state: any) => state.messages?.conversationPreviews ?? []
   ) as Conversation[]
+  const previewGen = useAppSelector((state: any) => state.messages?.previewGen ?? 0)
+  const listRef = useRef<FlashList<Conversation>>(null)
   const isVerify = useVerify()
   useGetFriendsListQuery(undefined, { skip: !isVerify })
   useGetGroupListQuery(undefined, { skip: !isVerify })
@@ -46,9 +48,27 @@ export default function StartScreen() {
   const scaleAnim = useRef(new Animated.Value(0.8)).current
   const swipeableRefs = useRef(new Map()).current
 
+  const listData = useMemo(
+    () =>
+      [...conversationPreviews].sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+        return (b.lastTime || 0) - (a.lastTime || 0)
+      }),
+    [conversationPreviews]
+  )
+
   useFocusEffect(
     useCallback(() => {
-      dispatch(loadConversationPreviews())
+      let cancelled = false
+      dispatch(loadConversationPreviews()).finally(() => {
+        if (cancelled) return
+        requestAnimationFrame(() => {
+          listRef.current?.scrollToOffset({ offset: 0, animated: false })
+        })
+      })
+      return () => {
+        cancelled = true
+      }
     }, [dispatch])
   )
 
@@ -153,7 +173,9 @@ export default function StartScreen() {
       </View>
       <View className="flex-1 bg-[#fafbfc] pt-4">
         <FlashList
-          data={conversationPreviews}
+          ref={listRef}
+          data={listData}
+          extraData={previewGen}
           estimatedItemSize={68}
           keyExtractor={item => item.chatKey}
           ListEmptyComponent={

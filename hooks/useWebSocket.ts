@@ -19,7 +19,10 @@ import { SendMessagePayload, WSMessage } from '@/types/message'
 export function useWebSocketGateway() {
   const dispatch = useAppDispatch()
   const token = useAppSelector((state: any) => state.user.token)
-  const { data: userData } = useGetUserInfoQuery(undefined, { skip: !token })
+  const { data: userData } = useGetUserInfoQuery(undefined, {
+    skip: !token,
+    refetchOnMountOrArgChange: true,
+  })
   const currentUserId = userData?.data?.userId as number | undefined
   const currentUserIdRef = useRef(currentUserId)
   currentUserIdRef.current = currentUserId

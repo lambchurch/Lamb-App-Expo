@@ -186,7 +186,7 @@ export default function StartScreen() {
           <View className="flex flex-row justify-center items-center space-x-2 mt-1">
             {!isShowRemark && (
               <Text className="text-lg font-bold text-xl ">
-                {userInfo?.displayName ? userInfo?.displayName : '小羊2'}
+                {userInfo?.displayName ? userInfo?.displayName : '小羊'}
               </Text>
             )}
             {isShowRemark && (
@@ -275,7 +275,7 @@ export default function StartScreen() {
               <Text className="text-xs text-[#313131]">我的收藏</Text>
             </View>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => {}}>
+          {/* <TouchableOpacity onPress={() => {}}>
             <View className="flex items-center space-x-2">
               <Image
                 style={{ width: 24, height: 24, tintColor: '#000', marginBottom: 5 }}
@@ -283,7 +283,7 @@ export default function StartScreen() {
               />
               <Text className="text-xs text-[#313131]">我的小组</Text>
             </View>
-          </TouchableOpacity>
+          </TouchableOpacity> */}
 
           {isNotice && (
             <TouchableOpacity onPress={() => setIsNotice(false)}>

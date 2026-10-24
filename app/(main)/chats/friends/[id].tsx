@@ -1,7 +1,8 @@
 import { FlashList } from '@shopify/flash-list'
-import { Stack, useLocalSearchParams } from 'expo-router'
-import { useState, useRef, useMemo, useCallback, useEffect } from 'react'
 import { Image } from 'expo-image'
+import * as ImagePicker from 'expo-image-picker'
+import { Stack, useLocalSearchParams, router } from 'expo-router'
+import { useState, useRef, useMemo, useCallback, useEffect } from 'react'
 import {
   TouchableOpacity,
   Pressable,
@@ -22,21 +23,26 @@ import { emojis } from '@/components/emojis'
 import { useBindActiveChat, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
-import { getChatKey, addMessage, updateMessage, loadOlderMessages } from '@/store/slices/messages.slice'
+import {
+  getChatKey,
+  addMessage,
+  updateMessage,
+  loadOlderMessages,
+} from '@/store/slices/messages.slice'
 import { WSMessage, SendMessagePayload, encodeMediaExtra } from '@/types/message'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 import { chatCameraPickerOptions, chatLibraryPickerOptions } from '@/utils/chatMediaPicker'
 import { prepareChatMedia, yieldToUI } from '@/utils/compressChatMedia'
+
 import 'react-native-get-random-values'
 import * as DocumentPicker from 'expo-document-picker'
-import * as ImagePicker from 'expo-image-picker'
+
 import {
   resolvePickedFileName,
   uploadFileWithProgress,
   useCreateShareFileMutation,
   useGetSharedFileMutation,
 } from '@/services/file.service'
-import { router } from 'expo-router'
 
 // 模块级常量，避免 selector 每次返回新的空数组引用导致不必要的重渲染
 const EMPTY_MESSAGES: WSMessage[] = []
@@ -151,150 +157,161 @@ export default function ChatScreen() {
 
   const sendPickedMedia = useCallback(
     async (assets: ImagePicker.ImagePickerAsset[]) => {
-    if (!assets?.length) return
+      if (!assets?.length) return
 
-    if (!isConnected) {
-      Alert.alert('提示', '网络连接断开，请稍后重试')
-      return
-    }
-
-    const pending = assets.map(asset => {
-      const { uri, mimeType, fileName } = asset
-      const messageType: 'image' | 'video' =
-        mimeType?.startsWith('video/') || asset.type === 'video' ? 'video' : 'image'
-      const ext = messageType === 'video' ? 'mp4' : 'jpg'
-      const name = fileName || `${messageType}_${Date.now()}.${ext}`
-      const mediaType = name.split('.').pop()
-      const id = uuidv4()
-      const extra =
-        messageType === 'image' ? encodeMediaExtra(asset.width, asset.height) : undefined
-      const placeholder: WSMessage = {
-        id,
-        createdAt: Math.floor(Date.now() / 1000),
-        destination: friendId,
-        source: currentUserId,
-        dtype: 'member',
-        ctype: 'media',
-        media: {
-          thumbnail: uri,
-          hd: uri,
-          original: uri,
-          type: messageType,
-          mediaType,
-        },
-        extra,
-        uploadStatus: 'uploading',
-        uploadProgress: 0,
+      if (!isConnected) {
+        Alert.alert('提示', '网络连接断开，请稍后重试')
+        return
       }
-      dispatch(addMessage(placeholder))
-      return { id, asset, uri, mimeType, name, messageType, mediaType }
-    })
 
-    flashListRef.current?.scrollToEnd({ animated: true })
-    await yieldToUI()
-
-    for (const item of pending) {
-      const patchBase = {
-        id: item.id,
-        dtype: 'member' as const,
-        destination: friendId,
-        source: currentUserId,
-      }
-      let lastProgress = -1
-      try {
-        const prepared = await prepareChatMedia(item.asset)
-        const uploadUri = prepared.uri
-        const uploadName = prepared.name
-        const uploadMime = prepared.mimeType
-        const preparedMediaType = uploadName.split('.').pop() || item.mediaType
+      const pending = assets.map(asset => {
+        const { uri, mimeType, fileName } = asset
+        const messageType: 'image' | 'video' =
+          mimeType?.startsWith('video/') || asset.type === 'video' ? 'video' : 'image'
+        const ext = messageType === 'video' ? 'mp4' : 'jpg'
+        const name = fileName || `${messageType}_${Date.now()}.${ext}`
+        const mediaType = name.split('.').pop()
+        const id = uuidv4()
         const extra =
-          item.messageType === 'image'
-            ? encodeMediaExtra(prepared.width, prepared.height)
-            : undefined
-
-        dispatch(
-          updateMessage({
-            ...patchBase,
-            patch: {
-              extra,
-              media: {
-                thumbnail: uploadUri,
-                hd: uploadUri,
-                original: uploadUri,
-                type: item.messageType,
-                mediaType: preparedMediaType,
-              },
-            },
-          })
-        )
-
-        const uploadResult = await uploadFileWithProgress({
-          file: { uri: uploadUri, name: uploadName, type: uploadMime } as any,
-          token,
-          onProgress: (progress: number) => {
-            const rounded = Math.round(progress / 5) * 5
-            if (rounded === lastProgress) return
-            lastProgress = rounded
-            dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: rounded } }))
-          },
-        })
-
-        dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: 92 } }))
-
-        const shareResult = await createShareFile({
-          body: {
-            fileId: uploadResult.data.fileId,
-            receiverId: friendId,
-          },
-        }).unwrap()
-
-        const fileDataResult = await getSharedFile({
-          sharedId: shareResult.data.sharedId,
-        })
-
-        const fileUrl: string = fileDataResult.data.data.url
-        const mediaType = fileDataResult.data.data.name?.split('.').pop() || preparedMediaType
-        const thumbnail = fileUrl
-
-        dispatch(
-          updateMessage({
-            ...patchBase,
-            patch: {
-              uploadStatus: 'done',
-              uploadProgress: 100,
-              extra,
-              media: {
-                thumbnail,
-                hd: fileUrl,
-                original: fileUrl,
-                type: item.messageType,
-                mediaType,
-              },
-            },
-          })
-        )
-
-        sendMessage({
-          id: item.id,
+          messageType === 'image' ? encodeMediaExtra(asset.width, asset.height) : undefined
+        const placeholder: WSMessage = {
+          id,
+          createdAt: Math.floor(Date.now() / 1000),
           destination: friendId,
           source: currentUserId,
           dtype: 'member',
           ctype: 'media',
-          extra,
           media: {
-            thumbnail,
-            hd: fileUrl,
-            original: fileUrl,
-            type: item.messageType,
+            thumbnail: uri,
+            hd: uri,
+            original: uri,
+            type: messageType,
             mediaType,
           },
-        })
-      } catch (err) {
-        __DEV__ && console.warn('[upload] 单文件上传异常:', err)
-        dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+          extra,
+          uploadStatus: 'uploading',
+          uploadProgress: 0,
+        }
+        dispatch(addMessage(placeholder))
+        return { id, asset, uri, mimeType, name, messageType, mediaType }
+      })
+
+      flashListRef.current?.scrollToEnd({ animated: true })
+      await yieldToUI()
+
+      for (const item of pending) {
+        const patchBase = {
+          id: item.id,
+          dtype: 'member' as const,
+          destination: friendId,
+          source: currentUserId,
+        }
+        let lastProgress = -1
+        try {
+          const prepared = await prepareChatMedia(item.asset)
+          const uploadUri = prepared.uri
+          const uploadName = prepared.name
+          const uploadMime = prepared.mimeType
+          const preparedMediaType = uploadName.split('.').pop() || item.mediaType
+          const extra =
+            item.messageType === 'image'
+              ? encodeMediaExtra(prepared.width, prepared.height)
+              : undefined
+
+          dispatch(
+            updateMessage({
+              ...patchBase,
+              patch: {
+                extra,
+                media: {
+                  thumbnail: uploadUri,
+                  hd: uploadUri,
+                  original: uploadUri,
+                  type: item.messageType,
+                  mediaType: preparedMediaType,
+                },
+              },
+            })
+          )
+
+          const uploadResult = await uploadFileWithProgress({
+            file: { uri: uploadUri, name: uploadName, type: uploadMime } as any,
+            token,
+            onProgress: (progress: number) => {
+              const rounded = Math.round(progress / 5) * 5
+              if (rounded === lastProgress) return
+              lastProgress = rounded
+              dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: rounded } }))
+            },
+          })
+
+          dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: 92 } }))
+
+          const shareResult = await createShareFile({
+            body: {
+              fileId: uploadResult.data.fileId,
+              receiverId: friendId,
+            },
+          }).unwrap()
+
+          const fileDataResult = await getSharedFile({
+            sharedId: shareResult.data.sharedId,
+          })
+
+          const fileUrl: string = fileDataResult.data.data.url
+          const mediaType = fileDataResult.data.data.name?.split('.').pop() || preparedMediaType
+          const thumbnail = fileUrl
+
+          dispatch(
+            updateMessage({
+              ...patchBase,
+              patch: {
+                uploadStatus: 'done',
+                uploadProgress: 100,
+                extra,
+                media: {
+                  thumbnail,
+                  hd: fileUrl,
+                  original: fileUrl,
+                  type: item.messageType,
+                  mediaType,
+                },
+              },
+            })
+          )
+
+          sendMessage({
+            id: item.id,
+            destination: friendId,
+            source: currentUserId,
+            dtype: 'member',
+            ctype: 'media',
+            extra,
+            media: {
+              thumbnail,
+              hd: fileUrl,
+              original: fileUrl,
+              type: item.messageType,
+              mediaType,
+            },
+          })
+        } catch (err) {
+          __DEV__ && console.warn('[upload] 单文件上传异常:', err)
+          dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+        }
       }
-    }
-  }, [isConnected, friendId, currentUserId, token, dispatch, sendMessage, createShareFile, getSharedFile])
+    },
+    [
+      isConnected,
+      friendId,
+      currentUserId,
+      token,
+      dispatch,
+      sendMessage,
+      createShareFile,
+      getSharedFile,
+    ]
+  )
 
   /**
    * 选择并上传多个图片/视频
@@ -447,7 +464,16 @@ export default function ChatScreen() {
         dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
       }
     }
-  }, [isConnected, friendId, currentUserId, token, dispatch, sendMessage, createShareFile, getSharedFile])
+  }, [
+    isConnected,
+    friendId,
+    currentUserId,
+    token,
+    dispatch,
+    sendMessage,
+    createShareFile,
+    getSharedFile,
+  ])
 
   const handleSendMessage = useCallback(() => {
     if (!inputText.trim()) {
@@ -587,7 +613,11 @@ export default function ChatScreen() {
           <FlashList
             ref={flashListRef}
             data={messages}
-            extraData={messages.map(m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}:${m.extra ?? ''}`).join('|')}
+            extraData={messages
+              .map(
+                m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}:${m.extra ?? ''}`
+              )
+              .join('|')}
             keyExtractor={item => item.id}
             renderItem={({ item }) => (
               <MessageBubble
@@ -639,6 +669,7 @@ export default function ChatScreen() {
                 <TextInput
                   className="flex-1 mx-2 px-4 bg-gray-100  rounded-full"
                   placeholder="发消息..."
+                  placeholderTextColor="#9CA3AF"
                   value={inputText}
                   onChangeText={setInputText}
                   multiline={false}
