@@ -86,7 +86,15 @@
       "expo-secure-store",
       "expo-sqlite",
       "react-native-compressor",
-      "./plugins/withCleartextTraffic"
+      "./plugins/withCleartextTraffic",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "enableSceneSupport": true
+          }
+        }
+      ]
     ],
     "extra": {
       "router": {},
