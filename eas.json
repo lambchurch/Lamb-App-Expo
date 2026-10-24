@@ -36,7 +36,6 @@
     },
     "production": {
       "extends": "preview",
-      "distribution": "store",
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
