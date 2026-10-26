@@ -75,7 +75,7 @@ export default function StartScreen() {
       text: '退出登陆',
       bgColor: '#FF3141',
       onPress: async () => {
-        await dispatch(userLogout())
+        await dispatch(userLogout({ unbindDevice: true }))
         router.replace('/login')
         Toast.show({
           type: 'success',

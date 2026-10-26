@@ -2,6 +2,7 @@ import { createAsyncThunk, createSlice } from '@reduxjs/toolkit'
 
 import { clearToken, getToken, migratePersistedToken, setToken } from '@/services/auth-token'
 import { closeChatDatabase } from '@/services/db'
+import { unbindGetuiDeviceOnManualLogout } from '@/services/getui'
 
 const initialState = {
   token: '',
@@ -12,7 +13,14 @@ export const userLogin = createAsyncThunk('user/login', async token => {
   return token
 })
 
-export const userLogout = createAsyncThunk('user/logout', async () => {
+export const userLogout = createAsyncThunk('user/logout', async payload => {
+  if (payload?.unbindDevice) {
+    try {
+      await unbindGetuiDeviceOnManualLogout()
+    } catch {
+      // 解绑失败仍退出
+    }
+  }
   await clearToken()
   try {
     await closeChatDatabase()

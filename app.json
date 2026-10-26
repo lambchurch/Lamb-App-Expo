@@ -4,7 +4,7 @@
     "slug": "connect",
     "version": "1.0.1",
     "orientation": "portrait",
-    "icon": "./assets/images/start.png",
+    "icon": "./assets/images/app-icon.png",
     "userInterfaceStyle": "light",
     "experiments": {
       "tsconfigPaths": true
@@ -23,7 +23,11 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
-        }
+        },
+        "UIBackgroundModes": ["remote-notification"]
+      },
+      "entitlements": {
+        "aps-environment": "development"
       }
     },
     "android": {
@@ -36,7 +40,10 @@
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
         "android.permission.INTERNET",
-        "android.permission.ACCESS_NETWORK_STATE"
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE",
+        "android.permission.WAKE_LOCK"
       ],
       "package": "com.psyche2024.connect",
       "versionCode": 1,
@@ -91,7 +98,8 @@
         "expo-build-properties",
         {
           "ios": {
-            "enableSceneSupport": true
+            "enableSceneSupport": true,
+            "usePrecompiledModules": false
           }
         }
       ]
@@ -102,7 +110,12 @@
         "projectId": "bce22f83-cfdd-4ee0-bc1f-796e72a9fc83"
       },
       "apiBaseUrl": "http://ark-im.dev.psyche2024.com",
-      "wsUrl": "ws://ark-im.dev.psyche2024.com"
+      "wsUrl": "ws://ark-im.dev.psyche2024.com",
+      "getui": {
+        "appId": "",
+        "appKey": "",
+        "appSecret": ""
+      }
     }
   }
 }

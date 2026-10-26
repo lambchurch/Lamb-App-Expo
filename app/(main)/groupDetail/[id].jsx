@@ -250,7 +250,7 @@ export default function GroupDetail() {
                       source={
                         memberAvatar
                           ? { uri: memberAvatar, width: 120, height: 120 }
-                          : require('@/assets/images/friends.png')
+                          : require('@/assets/images/user.png')
                       }
                       className="rounded-xl"
                     />

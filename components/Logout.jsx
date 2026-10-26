@@ -12,7 +12,7 @@ export default function Logout() {
 
   //? Handlers
   const handleLogout = async () => {
-    await dispatch(userLogout())
+    await dispatch(userLogout({ unbindDevice: true }))
     Toast.show({
       type: 'success',
       text2: '已退出登录',

@@ -1,0 +1,89 @@
+const appJson = require('./app.json')
+
+function readEnv(...keys) {
+  for (const key of keys) {
+    const value = process.env[key]
+    if (value) return String(value)
+  }
+  return ''
+}
+
+module.exports = () => {
+  const expo = appJson.expo
+  const appId = readEnv('EXPO_PUBLIC_GETUI_APPID', 'GETUI_APPID')
+  const appKey = readEnv('EXPO_PUBLIC_GETUI_APPKEY', 'GETUI_APPKEY')
+  const appSecret = readEnv('EXPO_PUBLIC_GETUI_APPSECRET', 'GETUI_APPSECRET')
+  const apsEnvironment =
+    process.env.GETUI_APS_ENV ||
+    (process.env.EAS_BUILD_PROFILE === 'production' ? 'production' : 'development')
+
+  const vendors = {
+    huaweiAppId: readEnv('GETUI_HUAWEI_APPID'),
+    honorAppId: readEnv('GETUI_HONOR_APPID'),
+    xiaomiAppId: readEnv('GETUI_XIAOMI_APPID'),
+    xiaomiAppKey: readEnv('GETUI_XIAOMI_APPKEY'),
+    oppoAppKey: readEnv('GETUI_OPPO_APPKEY'),
+    oppoAppSecret: readEnv('GETUI_OPPO_APPSECRET'),
+    vivoAppId: readEnv('GETUI_VIVO_APPID'),
+    vivoAppKey: readEnv('GETUI_VIVO_APPKEY'),
+    meizuAppId: readEnv('GETUI_MEIZU_APPID'),
+    meizuAppKey: readEnv('GETUI_MEIZU_APPKEY'),
+  }
+
+  const plugins = (expo.plugins || []).map(plugin => {
+    if (Array.isArray(plugin) && plugin[0] === 'expo-build-properties') {
+      return [
+        'expo-build-properties',
+        {
+          ...plugin[1],
+          android: {
+            ...(plugin[1]?.android || {}),
+            extraMavenRepos: [
+              'https://mvn.getui.com/nexus/content/repositories/releases/',
+              'https://developer.huawei.com/repo/',
+              'https://developer.hihonor.com/repo',
+            ],
+          },
+        },
+      ]
+    }
+    return plugin
+  })
+
+  plugins.push(['./plugins/withGetui', { appId, appKey, appSecret, apsEnvironment, vendors }])
+
+  return {
+    ...expo,
+    ios: {
+      ...expo.ios,
+      entitlements: {
+        ...(expo.ios?.entitlements || {}),
+        'aps-environment': apsEnvironment,
+      },
+      infoPlist: {
+        ...(expo.ios?.infoPlist || {}),
+        UIBackgroundModes: ['remote-notification'],
+        GETUI_APPID: appId,
+        GETUI_APPKEY: appKey,
+        GETUI_APPSECRET: appSecret,
+      },
+    },
+    android: {
+      ...expo.android,
+      permissions: [
+        ...new Set([
+          ...(expo.android?.permissions || []),
+          'POST_NOTIFICATIONS',
+          'android.permission.POST_NOTIFICATIONS',
+          'android.permission.VIBRATE',
+          'android.permission.WAKE_LOCK',
+        ]),
+      ],
+    },
+    plugins,
+    extra: {
+      ...expo.extra,
+      getui: { appId, appKey, appSecret },
+    },
+  }
+}

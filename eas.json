@@ -11,7 +11,12 @@
       "node": "20.19.3",
       "env": {
         "EXPO_PUBLIC_BASE_URL": "http://ark-im.dev.psyche2024.com",
-        "EXPO_PUBLIC_WS_URL": "ws://ark-im.dev.psyche2024.com"
+        "EXPO_PUBLIC_WS_URL": "ws://ark-im.dev.psyche2024.com",
+        "EXPO_PUBLIC_GETUI_APPID": "XgliXc8dQn9m41n8RNh5q6",
+        "EXPO_PUBLIC_GETUI_APPKEY": "L5Dkngk5RG9EAKEJ3o3vg7",
+        "EXPO_PUBLIC_GETUI_APPSECRET": "FkgX1lTjLJ8dfpMMhcKzJ8",
+        "GETUI_ENABLE_VENDOR_SDKS": "0",
+        "GETUI_APS_ENV": "development"
       },
       "android": {
         "buildType": "apk"
@@ -25,7 +30,12 @@
       "node": "20.19.3",
       "env": {
         "EXPO_PUBLIC_BASE_URL": "http://ark-im.dev.psyche2024.com",
-        "EXPO_PUBLIC_WS_URL": "ws://ark-im.dev.psyche2024.com"
+        "EXPO_PUBLIC_WS_URL": "ws://ark-im.dev.psyche2024.com",
+        "EXPO_PUBLIC_GETUI_APPID": "XgliXc8dQn9m41n8RNh5q6",
+        "EXPO_PUBLIC_GETUI_APPKEY": "L5Dkngk5RG9EAKEJ3o3vg7",
+        "EXPO_PUBLIC_GETUI_APPSECRET": "FkgX1lTjLJ8dfpMMhcKzJ8",
+        "GETUI_ENABLE_VENDOR_SDKS": "0",
+        "GETUI_APS_ENV": "development"
       },
       "android": {
         "buildType": "apk"
@@ -37,6 +47,9 @@
     "production": {
       "extends": "preview",
       "autoIncrement": true,
+      "env": {
+        "GETUI_APS_ENV": "production"
+      },
       "android": {
         "buildType": "app-bundle"
       },
