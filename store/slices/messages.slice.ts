@@ -75,6 +75,30 @@ async function readPreviews(afterWrite = false) {
   return { previews: await listConversations(), gen }
 }
 
+function mergeSyncedMessages(state: MessagesState, incoming?: WSMessage[]) {
+  if (!incoming?.length) return
+  const grouped = new Map<string, WSMessage[]>()
+  incoming.forEach(raw => {
+    if (!raw?.id) return
+    const message: WSMessage = {
+      ...raw,
+      createdAt: raw.createdAt > 1e12 ? Math.floor(raw.createdAt / 1000) : raw.createdAt,
+    }
+    const chatKey = getChatKey(message.dtype, message.destination, message.source)
+    const list = grouped.get(chatKey)
+    if (list) list.push(message)
+    else grouped.set(chatKey, [message])
+  })
+  grouped.forEach((msgs, chatKey) => {
+    const existing = state.conversations[chatKey]
+    if (!existing) return
+    const ids = new Set(existing.map(m => m.id))
+    const extra = msgs.filter(m => m.id && !ids.has(m.id))
+    if (!extra.length) return
+    state.conversations[chatKey] = [...existing, ...extra].sort((a, b) => a.createdAt - b.createdAt)
+  })
+}
+
 function bumpPreview(
   state: MessagesState,
   input: {
@@ -229,7 +253,9 @@ export const syncHistoryMessages = createAsyncThunk(
   'messages/syncHistory',
   async (messages: WSMessage[], { getState }) => {
     const list = Array.isArray(messages) ? messages : []
-    if (!list.length) return await readPreviews(true)
+    if (!list.length) {
+      return { ...(await readPreviews(true)), syncedMessages: [] as WSMessage[] }
+    }
 
     const state = getState() as RootStateLike
     const currentUserId = currentUserIdFromState(state)
@@ -239,6 +265,7 @@ export const syncHistoryMessages = createAsyncThunk(
       const bTime = b.createdAt > 1e12 ? Math.floor(b.createdAt / 1000) : b.createdAt
       return aTime - bTime
     })
+    const syncedMessages: WSMessage[] = []
 
     for (const raw of sorted) {
       if (!raw?.id) continue
@@ -258,9 +285,10 @@ export const syncHistoryMessages = createAsyncThunk(
         avatar: existing?.avatar || resolved.avatar,
         countUnread: knownChats.has(chatKey),
       })
+      syncedMessages.push(message)
     }
 
-    return await readPreviews(true)
+    return { ...(await readPreviews(true)), syncedMessages }
   }
 )
 
@@ -530,6 +558,7 @@ const messagesSlice = createSlice({
     })
     builder.addCase(syncHistoryMessages.fulfilled, (state, action) => {
       applyPreviews(state, action.payload)
+      mergeSyncedMessages(state, action.payload.syncedMessages)
     })
     builder.addCase(openChat.fulfilled, (state, action) => {
       applyPreviews(state, action.payload)

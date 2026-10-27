@@ -132,6 +132,23 @@ export function getLastGetuiCid() {
   return lastCid
 }
 
+export function syncAppIconBadge(count: number) {
+  const n = Math.max(0, Math.floor(Number(count) || 0))
+  try {
+    if (isNativeGetuiAvailable()) {
+      if (n <= 0) Getui.resetBadge()
+      else Getui.setBadge(n)
+    }
+  } catch {
+    // 个推未编译进当前包时忽略
+  }
+  try {
+    NativeModules.GetuiBootstrap?.setIconBadge?.(n)
+  } catch {
+    // 旧包没有 setIconBadge
+  }
+}
+
 export async function getStoredGetuiCid() {
   if (lastCid) return lastCid
   const stored = await AsyncStorage.getItem(CID_STORAGE_KEY)

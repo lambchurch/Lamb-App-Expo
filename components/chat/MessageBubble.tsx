@@ -1,15 +1,18 @@
 import dayjs from 'dayjs'
+import * as Clipboard from 'expo-clipboard'
 import { Image } from 'expo-image'
-import { useMemo } from 'react'
-import { View, Text } from 'react-native'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { View, Text, Pressable } from 'react-native'
+import Toast from 'react-native-toast-message'
 
+import { useMessageActionMenu } from './MessageActionMenu'
 import FileMessage from './messages/FileMessage'
 import LinkMessage from './messages/LinkMessage'
 import MediaMessage from './messages/MediaMessage'
 import TextMessage from './messages/TextMessage'
 import VoiceMessage from './messages/VoiceMessage'
 
-import { WSMessage } from '@/types/message'
+import { WSMessage, getMessagePreview } from '@/types/message'
 
 interface Props {
   message: WSMessage
@@ -22,10 +25,14 @@ interface Props {
   allMessages?: WSMessage[]
   /** 群聊对方昵称，仅左侧消息展示 */
   senderName?: string
+  getSenderName?: (userId: number) => string
+  onQuote?: (message: WSMessage) => void
+  onLocateQuote?: (quoteId: string) => void
+  highlighted?: boolean
 }
 
-const DEFAULT_MINE = require('@/assets/images/user.png')
 const DEFAULT_OTHER = require('@/assets/images/friends.png')
+const DEFAULT_MINE = require('@/assets/images/user.png')
 
 export default function MessageBubble({
   message,
@@ -35,40 +42,148 @@ export default function MessageBubble({
   friendAvatar,
   allMessages,
   senderName,
+  getSenderName,
+  onQuote,
+  onLocateQuote,
+  highlighted,
 }: Props) {
   const isMine = message.source === currentUserId
   const avatarUri = isMine ? currentUserAvatar : senderAvatar || friendAvatar
+  const bubbleRef = useRef<View>(null)
+  const quoteRef = useRef<View>(null)
+  const selectedTextRef = useRef(message.text?.content ?? '')
+  const { open, close } = useMessageActionMenu()
+  const [selecting, setSelecting] = useState(false)
 
-  // 查找引用消息
   const quotedMessage = useMemo(() => {
     if (!message.quoteId || !allMessages) return null
-    return allMessages.find(m => m.id === message.quoteId) || null
+    const quoteId = String(message.quoteId)
+    return allMessages.find(m => String(m.id) === quoteId) || null
   }, [message.quoteId, allMessages])
 
-  // 格式化时间（addMessage 已统一为秒级时间戳）
+  const quotedName = quotedMessage
+    ? getSenderName?.(quotedMessage.source) || (quotedMessage.source === currentUserId ? '我' : '')
+    : ''
+
   const timeText = dayjs(message.createdAt * 1000).format('MM-DD HH:mm')
 
-  // 根据 ctype 渲染对应内容
+  const handleCopy = useCallback(async () => {
+    const text = selectedTextRef.current || message.text?.content || ''
+    close()
+    setSelecting(false)
+    if (!text) return
+    try {
+      await Clipboard.setStringAsync(text)
+      Toast.show({ type: 'success', text2: '已复制' })
+    } catch {
+      Toast.show({ type: 'error', text2: '复制失败' })
+    }
+  }, [close, message.text?.content])
+
+  const handleQuote = useCallback(() => {
+    close()
+    setSelecting(false)
+    onQuote?.(message)
+  }, [close, message, onQuote])
+
+  const locateOriginal = useCallback(() => {
+    close()
+    const quoteId = message.quoteId
+    if (quoteId) onLocateQuote?.(String(quoteId))
+  }, [close, message.quoteId, onLocateQuote])
+
+  const openQuoteMenu = () => {
+    quoteRef.current?.measureInWindow((x, y, width, height) => {
+      open({
+        anchor: { x, y, width, height },
+        showLocate: true,
+        onLocate: locateOriginal,
+        onClose: () => {},
+      })
+    })
+  }
+
+  const handleSelectionChange = useCallback(
+    (start: number, end: number) => {
+      const content = message.text?.content ?? ''
+      selectedTextRef.current = start < end ? content.slice(start, end) : content
+    },
+    [message.text?.content]
+  )
+
+  const openMenu = () => {
+    if (message.uploadStatus === 'uploading') return
+    bubbleRef.current?.measureInWindow((x, y, width, height) => {
+      const isText = message.ctype === 'text'
+      selectedTextRef.current = message.text?.content ?? ''
+      if (isText) setSelecting(true)
+      open({
+        anchor: { x, y, width, height },
+        showCopy: isText,
+        showQuote: true,
+        onCopy: handleCopy,
+        onQuote: handleQuote,
+        onClose: () => setSelecting(false),
+      })
+    })
+  }
+
   const renderContent = () => {
     switch (message.ctype) {
       case 'text':
-        return <TextMessage message={message} isMine={isMine} quotedMessage={quotedMessage} />
+        return (
+          <TextMessage
+            message={message}
+            isMine={isMine}
+            selecting={selecting}
+            onSelectionChange={handleSelectionChange}
+          />
+        )
       case 'voice':
-        return <VoiceMessage message={message} isMine={isMine} />
+        return <VoiceMessage message={message} isMine={isMine} onLongPress={openMenu} />
       case 'media':
-        return <MediaMessage message={message} isMine={isMine} />
+        return <MediaMessage message={message} isMine={isMine} onLongPress={openMenu} />
       case 'file':
-        return <FileMessage message={message} isMine={isMine} />
+        return <FileMessage message={message} isMine={isMine} onLongPress={openMenu} />
       case 'link':
-        return <LinkMessage message={message} isMine={isMine} />
+        return <LinkMessage message={message} isMine={isMine} onLongPress={openMenu} />
       default:
         return <Text className="text-gray-400 text-sm">[不支持的消息类型]</Text>
     }
   }
 
+  const isCard = message.ctype === 'media' || message.ctype === 'file'
+  const bubbleBody = (
+    <View
+      ref={bubbleRef}
+      className={
+        isCard
+          ? 'rounded-xl overflow-hidden'
+          : `px-4 py-3 rounded-xl ${isMine ? 'bg-[#1677FF]' : 'bg-[#F5F5F5]'}`
+      }
+    >
+      {renderContent()}
+    </View>
+  )
+
+  const quoteBlock = message.quoteId ? (
+    <Pressable onLongPress={openQuoteMenu} delayLongPress={350} onPress={locateOriginal}>
+      <View ref={quoteRef} className="mt-1 px-2.5 py-1.5 rounded-md bg-[#EDEDED] self-stretch">
+        <Text className="text-[13px] leading-5 text-[#888]" numberOfLines={2}>
+          {quotedMessage
+            ? `${quotedName ? `${quotedName}：` : ''}${getMessagePreview(quotedMessage)}`
+            : '引用内容已删除'}
+        </Text>
+      </View>
+    </Pressable>
+  ) : null
+
   return (
-    <View className={`flex-row px-4 py-2 ${isMine ? 'flex-row-reverse' : ''}`}>
-      {/* 头像 */}
+    <View
+      className={`flex-row px-4 py-2 ${isMine ? 'flex-row-reverse' : ''} ${
+        highlighted ? 'bg-[#D9F0FF]' : ''
+      }`}
+    >
       <Image
         source={
           avatarUri
@@ -84,25 +199,21 @@ export default function MessageBubble({
         recyclingKey={avatarUri || `${message.source}`}
       />
 
-      {/* 消息主体 */}
       <View className={`max-w-[70%] mx-3 ${isMine ? 'items-end' : 'items-start'}`}>
         {!isMine && senderName ? (
           <Text className="text-xs text-[#888] mb-1 px-0.5" numberOfLines={1}>
             {senderName}
           </Text>
         ) : null}
-        {/* 气泡：media / file 自己画卡片，不套蓝灰底 */}
-        <View
-          className={
-            message.ctype === 'media' || message.ctype === 'file'
-              ? 'rounded-xl'
-              : `px-4 py-3 rounded-xl ${isMine ? 'bg-[#1677FF]' : 'bg-[#F5F5F5]'}`
-          }
-        >
-          {renderContent()}
-        </View>
+        {selecting ? (
+          bubbleBody
+        ) : (
+          <Pressable onLongPress={openMenu} delayLongPress={350}>
+            {bubbleBody}
+          </Pressable>
+        )}
+        {quoteBlock}
 
-        {/* 时间 */}
         <Text className="text-[10px] text-gray-400 mt-1 px-1">{timeText}</Text>
       </View>
     </View>

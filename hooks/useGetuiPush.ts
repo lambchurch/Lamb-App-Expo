@@ -10,10 +10,17 @@ import {
   setGetuiDeviceBindEnabled,
   startGetuiAfterConsent,
   subscribeGetuiEvents,
+  syncAppIconBadge,
 } from '@/services/getui'
 
 export function useGetuiPush() {
   const token = useAppSelector((state: any) => state.user.token) as string
+  const unreadTotal = useAppSelector((state: any) =>
+    (state.messages?.conversationPreviews || []).reduce((sum: number, item: any) => {
+      if (item?.muted) return sum
+      return sum + (Number(item?.unread) || 0)
+    }, 0)
+  )
 
   useEffect(() => {
     if (!token) return
@@ -42,4 +49,8 @@ export function useGetuiPush() {
       unsubscribe()
     }
   }, [token])
+
+  useEffect(() => {
+    syncAppIconBadge(unreadTotal)
+  }, [unreadTotal])
 }

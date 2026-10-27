@@ -1,7 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy'
 import { Image } from 'expo-image'
+import { Asset, requestPermissionsAsync } from 'expo-media-library'
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Modal,
   View,
@@ -12,14 +13,14 @@ import {
   Platform,
   ActivityIndicator,
 } from 'react-native'
-import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
   runOnJS,
 } from 'react-native-reanimated'
-
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Circle } from 'react-native-svg'
 
 import Icons from '@/components/common/Icons'
@@ -29,6 +30,7 @@ import { MediaContent, WSMessage, parseMediaExtra } from '@/types/message'
 interface Props {
   message: WSMessage
   isMine: boolean
+  onLongPress?: () => void
 }
 
 type AuthHeaders = Record<string, string> | undefined
@@ -80,6 +82,45 @@ function isImageUrl(url: string) {
 function isLocalUri(url?: string | null) {
   if (!url) return false
   return url.startsWith('file:') || url.startsWith('content:') || url.startsWith('ph://')
+}
+
+function imageFileExt(url: string) {
+  const match = url.match(/\.(jpe?g|png|gif|webp|bmp|heic|heif)(\?|#|$)/i)
+  if (!match) return 'jpg'
+  return match[1].toLowerCase().replace('jpeg', 'jpg')
+}
+
+async function ensureLocalImageFile(url: string, headers?: Record<string, string>) {
+  if (url.startsWith('file:')) return url
+  if (!FileSystem.cacheDirectory) throw new Error('本地缓存不可用')
+
+  const dir = `${FileSystem.cacheDirectory}chat-saves/`
+  await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined)
+
+  const last = url.split('/').filter(Boolean).pop()?.split('?')[0] || `img-${Date.now()}`
+  const safe = last.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80)
+  const dest = /\.(jpe?g|png|gif|webp|bmp|heic|heif)$/i.test(safe)
+    ? `${dir}${safe}`
+    : `${dir}${safe}.${imageFileExt(url)}`
+
+  if (url.startsWith('ph:') || url.startsWith('content:')) {
+    await FileSystem.copyAsync({ from: url, to: dest })
+    return dest
+  }
+
+  const existing = await FileSystem.getInfoAsync(dest)
+  if (existing.exists && 'size' in existing && (existing.size ?? 0) > 0) {
+    return dest
+  }
+
+  const result = await FileSystem.downloadAsync(url, dest, { headers: headers ?? {} })
+  if (result.status < 200 || result.status >= 300) {
+    await FileSystem.deleteAsync(dest, { idempotent: true })
+    throw new Error(
+      result.status === 401 || result.status === 403 ? '登录已过期，无法保存' : '图片下载失败'
+    )
+  }
+  return result.uri
 }
 
 function UploadProgressRing({ progress }: { progress: number }) {
@@ -142,7 +183,11 @@ function formatVideoError(message?: string) {
 }
 
 /** 下载地址没有后缀时，用 mediaType（如 mov）落到本地再播 */
-async function resolvePlayableUri(url: string, mediaType?: string, headers?: Record<string, string>) {
+async function resolvePlayableUri(
+  url: string,
+  mediaType?: string,
+  headers?: Record<string, string>
+) {
   const ext = isVideoExt(mediaType) ? normalizeExt(mediaType) : 'mp4'
   const needsDownload = isAppFileUrl(url) || (!VIDEO_URL_RE.test(url) && !url.startsWith('file:'))
   if (!needsDownload) return url
@@ -326,12 +371,53 @@ function ImagePreview({
   headers?: Record<string, string>
   onClose: () => void
 }) {
+  const insets = useSafeAreaInsets()
+  const [saving, setSaving] = useState(false)
+  const [hint, setHint] = useState('')
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scale = useSharedValue(1)
   const savedScale = useSharedValue(1)
   const translateX = useSharedValue(0)
   const translateY = useSharedValue(0)
   const savedX = useSharedValue(0)
   const savedY = useSharedValue(0)
+
+  const showHint = useCallback((text: string) => {
+    if (hintTimer.current) clearTimeout(hintTimer.current)
+    setHint(text)
+    hintTimer.current = setTimeout(() => setHint(''), 1600)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (hintTimer.current) clearTimeout(hintTimer.current)
+    }
+  }, [])
+
+  const saveToAlbum = useCallback(async () => {
+    if (saving) return
+    setSaving(true)
+    try {
+      const permission = await requestPermissionsAsync(true)
+      if (!permission.granted) {
+        showHint('请允许保存图片到相册')
+        return
+      }
+      const localUri = await ensureLocalImageFile(url, headers)
+      await Asset.create(localUri)
+      showHint('已保存')
+    } catch (err: any) {
+      showHint(err?.message || '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }, [headers, saving, showHint, url])
+
+  const singleTap = Gesture.Tap()
+    .numberOfTaps(1)
+    .onEnd(() => {
+      runOnJS(onClose)()
+    })
 
   // 双击缩放
   const doubleTap = Gesture.Tap()
@@ -410,7 +496,10 @@ function ImagePreview({
       savedY.value = translateY.value
     })
 
-  const composedGesture = Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan))
+  const composedGesture = Gesture.Race(
+    Gesture.Exclusive(doubleTap, singleTap),
+    Gesture.Simultaneous(pinch, pan)
+  )
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [
@@ -421,26 +510,44 @@ function ImagePreview({
   }))
 
   return (
-    <Modal visible animationType="fade" transparent statusBarTranslucent>
-      <View style={[StyleSheet.absoluteFill, styles.modalBg]} />
-      <GestureDetector gesture={composedGesture}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.center, animatedStyle]}>
-          <Image
-            source={{ uri: url, headers }}
-            style={{ width: SCREEN.width, height: SCREEN.height }}
-            contentFit="contain"
-          />
-        </Animated.View>
-      </GestureDetector>
-      {/* 关闭按钮 */}
-      <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-        <Icons.Ionicons name="close" size={28} color="#fff" />
-      </TouchableOpacity>
+    <Modal visible animationType="fade" transparent statusBarTranslucent onRequestClose={onClose}>
+      <View style={StyleSheet.absoluteFill}>
+        <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+          <View style={[StyleSheet.absoluteFill, styles.modalBg]} />
+          <GestureDetector gesture={composedGesture}>
+            <Animated.View style={[StyleSheet.absoluteFill, styles.center, animatedStyle]}>
+              <Image
+                source={{ uri: url, headers }}
+                style={{ width: SCREEN.width, height: SCREEN.height }}
+                contentFit="contain"
+              />
+            </Animated.View>
+          </GestureDetector>
+        </GestureHandlerRootView>
+        {hint ? (
+          <View style={styles.saveHint} pointerEvents="none">
+            <Text style={styles.saveHintText}>{hint}</Text>
+          </View>
+        ) : null}
+        <TouchableOpacity
+          style={[styles.saveBtn, { bottom: Math.max(insets.bottom, 16) + 12 }]}
+          onPress={saveToAlbum}
+          activeOpacity={0.7}
+          hitSlop={12}
+          disabled={saving}
+        >
+          {saving ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <Icons.Ionicons name="download-outline" size={28} color="#fff" />
+          )}
+        </TouchableOpacity>
+      </View>
     </Modal>
   )
 }
 
-export default function MediaMessage({ message }: Props) {
+export default function MediaMessage({ message, onLongPress }: Props) {
   const token = useAppSelector((state: any) => state.user.token)
   const headers = useMemo<AuthHeaders>(
     () => (token ? { 'X-Token': String(token) } : undefined),
@@ -464,6 +571,8 @@ export default function MediaMessage({ message }: Props) {
       <TouchableOpacity
         activeOpacity={uploading ? 1 : 0.7}
         onPress={() => !uploading && !failed && setVisible(true)}
+        onLongPress={onLongPress}
+        delayLongPress={350}
       >
         <View style={[styles.thumbWrap, { width, height }]}>
           {coverUri ? (
@@ -593,5 +702,31 @@ const styles = StyleSheet.create({
     top: Platform.OS === 'ios' ? 56 : 40,
     right: 16,
     zIndex: 10,
+  },
+  saveBtn: {
+    position: 'absolute',
+    right: 20,
+    zIndex: 100,
+    elevation: 100,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(128,128,128,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveHint: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '46%',
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    borderRadius: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    zIndex: 21,
+  },
+  saveHintText: {
+    color: '#fff',
+    fontSize: 15,
   },
 })

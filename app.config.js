@@ -63,6 +63,13 @@ module.exports = () => {
       infoPlist: {
         ...(expo.ios?.infoPlist || {}),
         UIBackgroundModes: ['remote-notification'],
+        NSMicrophoneUsageDescription:
+          expo.ios?.infoPlist?.NSMicrophoneUsageDescription ||
+          '用于聊天时录制视频，以及将语音转换成文字',
+        NSSpeechRecognitionUsageDescription:
+          expo.ios?.infoPlist?.NSSpeechRecognitionUsageDescription || '用于将语音转换成文字发送',
+        NSPhotoLibraryAddUsageDescription:
+          expo.ios?.infoPlist?.NSPhotoLibraryAddUsageDescription || '用于将聊天图片保存到相册',
         GETUI_APPID: appId,
         GETUI_APPKEY: appKey,
         GETUI_APPSECRET: appSecret,

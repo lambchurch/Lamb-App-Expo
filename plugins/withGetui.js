@@ -231,7 +231,9 @@ NS_ASSUME_NONNULL_END
 `
 
 const GETUI_BOOTSTRAP_M = `#import "GetuiBootstrap.h"
+#import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
+#import <React/RCTBridgeModule.h>
 
 #if __has_include(<GTSDK/GeTuiSdk.h>)
 #import <GTSDK/GeTuiSdk.h>
@@ -242,7 +244,12 @@ const GETUI_BOOTSTRAP_M = `#import "GetuiBootstrap.h"
 #import "RCTGetuiModule.h"
 #endif
 
+@interface GetuiBootstrap () <RCTBridgeModule>
+@end
+
 @implementation GetuiBootstrap
+
+RCT_EXPORT_MODULE();
 
 + (void)startWithAppId:(NSString *)appId
                 appKey:(NSString *)appKey
@@ -255,6 +262,20 @@ const GETUI_BOOTSTRAP_M = `#import "GetuiBootstrap.h"
                      delegate:[RCTGetuiModule sharedGetuiModule]
               launchingOptions:launchOptions];
   [GeTuiSdk registerRemoteNotification:(UNAuthorizationOptionSound | UNAuthorizationOptionAlert | UNAuthorizationOptionBadge)];
+}
+
+RCT_EXPORT_METHOD(setIconBadge:(nonnull NSNumber *)count)
+{
+  NSInteger value = MAX(0, count.integerValue);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [UIApplication sharedApplication].applicationIconBadgeNumber = value;
+    if (@available(iOS 16.0, *)) {
+      [[UNUserNotificationCenter currentNotificationCenter]
+          setBadgeCount:value
+          withCompletionHandler:^(NSError *_Nullable error){
+          }];
+    }
+  });
 }
 
 @end

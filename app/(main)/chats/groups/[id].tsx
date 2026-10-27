@@ -1,7 +1,7 @@
 import { FlashList } from '@shopify/flash-list'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useState, useRef, useMemo, useCallback, useEffect } from 'react'
 import {
   TouchableOpacity,
@@ -15,9 +15,13 @@ import {
   Alert,
   Keyboard,
 } from 'react-native'
+import Toast from 'react-native-toast-message'
 import { v4 as uuidv4 } from 'uuid'
 
+import ChatComposer from '@/components/chat/ChatComposer'
+import { MessageActionMenuProvider } from '@/components/chat/MessageActionMenu'
 import MessageBubble from '@/components/chat/MessageBubble'
+import QuoteDraftBar from '@/components/chat/QuoteDraftBar'
 import Icons from '@/components/common/Icons'
 import { emojis } from '@/components/emojis'
 import { useBindActiveChat, useUserInfo } from '@/hooks'
@@ -56,17 +60,8 @@ export default function GroupChatScreen() {
   const { userInfo } = useUserInfo()
   const currentUserId: number = userInfo?.userId ?? 0
   const currentUserAvatar: string = userInfo?.avatar ?? ''
-  const currentUserName: string = userInfo?.displayName ?? userInfo?.username ?? ''
   const chatKey = useMemo(() => getChatKey('group', groupId), [groupId])
   const { isConnected, sendMessage } = useWebSocket()
-
-  // 历史消息
-  // const { data: historyData, isLoading: historyLoading } = useGetMessagesQuery({
-  //   destinationId: groupId,
-  //   dtype: 'group',
-  //   page: 1,
-  //   size: 50,
-  // })
 
   // 从 Redux store 获取实时消息
   const storeMessages = useAppSelector((state: any) => {
@@ -86,7 +81,11 @@ export default function GroupChatScreen() {
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [showMorePanel, setShowMorePanel] = useState(false)
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
+  const [quotedMessage, setQuotedMessage] = useState<WSMessage | null>(null)
+  const [highlightId, setHighlightId] = useState<string | null>(null)
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flashListRef = useRef<FlashList<any>>(null)
+  const inputRef = useRef<TextInput>(null)
   const historyLoading = false
   const [createShareFile] = useCreateShareFileMutation()
   const [getSharedFile] = useGetSharedFileMutation()
@@ -115,6 +114,20 @@ export default function GroupChatScreen() {
   const hasMoreRef = useRef(true)
   const loadingMoreRef = useRef(false)
   const didInitialScrollRef = useRef(false)
+  const userDraggedRef = useRef(false)
+
+  const scrollListToBottom = useCallback((animated = true) => {
+    const frame = requestAnimationFrame(() => {
+      flashListRef.current?.scrollToEnd({ animated })
+    })
+    const timer = setTimeout(() => {
+      flashListRef.current?.scrollToEnd({ animated })
+    }, 80)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  }, [])
 
   useEffect(() => {
     hasMoreRef.current = true
@@ -135,6 +148,39 @@ export default function GroupChatScreen() {
       flashListRef.current?.scrollToEnd({ animated: true })
     }
   }, [lastMessageId])
+
+  useFocusEffect(
+    useCallback(() => {
+      const cancel = scrollListToBottom(false)
+      return () => {
+        cancel()
+        userDraggedRef.current = false
+      }
+    }, [scrollListToBottom])
+  )
+
+  const handleQuote = useCallback((message: WSMessage) => {
+    setQuotedMessage(message)
+    setShowKeyboard(true)
+    setShowEmojiPanel(false)
+    setShowMorePanel(false)
+    setTimeout(() => inputRef.current?.focus(), 80)
+  }, [])
+
+  const handleLocateQuote = useCallback(
+    (quoteId: string) => {
+      const index = messages.findIndex(m => String(m.id) === String(quoteId))
+      if (index < 0) {
+        Toast.show({ type: 'error', text2: '找不到原文' })
+        return
+      }
+      flashListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.35 })
+      setHighlightId(String(quoteId))
+      if (highlightTimer.current) clearTimeout(highlightTimer.current)
+      highlightTimer.current = setTimeout(() => setHighlightId(null), 1600)
+    },
+    [messages]
+  )
 
   const handleLoadOlder = useCallback(async () => {
     if (!chatKey || !messages.length || loadingMoreRef.current || !hasMoreRef.current) return
@@ -178,7 +224,10 @@ export default function GroupChatScreen() {
         return
       }
 
-      const pending = assets.map(asset => {
+      const quoteId = quotedMessage?.id
+      if (quoteId) setQuotedMessage(null)
+
+      const pending = assets.map((asset, index) => {
         const { uri, mimeType, fileName } = asset
         const messageType: 'image' | 'video' =
           mimeType?.startsWith('video/') || asset.type === 'video' ? 'video' : 'image'
@@ -188,6 +237,7 @@ export default function GroupChatScreen() {
         const id = uuidv4()
         const extra =
           messageType === 'image' ? encodeMediaExtra(asset.width, asset.height) : undefined
+        const itemQuoteId = index === 0 ? quoteId : undefined
         const placeholder: WSMessage = {
           id,
           createdAt: Math.floor(Date.now() / 1000),
@@ -205,9 +255,10 @@ export default function GroupChatScreen() {
           extra,
           uploadStatus: 'uploading',
           uploadProgress: 0,
+          ...(itemQuoteId ? { quoteId: itemQuoteId } : {}),
         }
         dispatch(addMessage(placeholder))
-        return { id, asset, uri, mimeType, name, messageType, mediaType }
+        return { id, asset, uri, mimeType, name, messageType, mediaType, quoteId: itemQuoteId }
       })
 
       flashListRef.current?.scrollToEnd({ animated: true })
@@ -308,6 +359,7 @@ export default function GroupChatScreen() {
               type: item.messageType,
               mediaType,
             },
+            ...(item.quoteId ? { quoteId: item.quoteId } : {}),
           })
         } catch (err) {
           __DEV__ && console.warn('[upload] 单文件上传异常:', err)
@@ -324,6 +376,7 @@ export default function GroupChatScreen() {
       sendMessage,
       createShareFile,
       getSharedFile,
+      quotedMessage,
     ]
   )
 
@@ -374,10 +427,14 @@ export default function GroupChatScreen() {
       return
     }
 
-    const pending = result.assets.map(asset => {
+    const quoteId = quotedMessage?.id
+    if (quoteId) setQuotedMessage(null)
+
+    const pending = result.assets.map((asset, index) => {
       const name = resolvePickedFileName(asset)
       const size = asset.size ?? 0
       const id = uuidv4()
+      const itemQuoteId = index === 0 ? quoteId : undefined
       const placeholder: WSMessage = {
         id,
         createdAt: Math.floor(Date.now() / 1000),
@@ -393,6 +450,7 @@ export default function GroupChatScreen() {
         },
         uploadStatus: 'uploading',
         uploadProgress: 0,
+        ...(itemQuoteId ? { quoteId: itemQuoteId } : {}),
       }
       dispatch(addMessage(placeholder))
       return {
@@ -401,6 +459,7 @@ export default function GroupChatScreen() {
         mimeType: asset.mimeType || 'application/octet-stream',
         name,
         size,
+        quoteId: itemQuoteId,
       }
     })
 
@@ -471,6 +530,7 @@ export default function GroupChatScreen() {
           dtype: 'group',
           ctype: 'file',
           file: filePayload,
+          ...(item.quoteId ? { quoteId: item.quoteId } : {}),
         })
       } catch (err) {
         __DEV__ && console.warn('[upload] 文件上传异常:', err)
@@ -486,6 +546,7 @@ export default function GroupChatScreen() {
     sendMessage,
     createShareFile,
     getSharedFile,
+    quotedMessage,
   ])
 
   const handleSendMessage = useCallback(() => {
@@ -506,6 +567,7 @@ export default function GroupChatScreen() {
       ctype: 'text',
       text: { content: inputText.trim() },
       id: uuidv4(),
+      ...(quotedMessage?.id ? { quoteId: quotedMessage.id } : {}),
     }
     // console.log('payload222', payload)
     // 乐观更新：发送后立即写入 Redux，服务端回传时 addMessage 内部会通过 id 去重
@@ -517,16 +579,18 @@ export default function GroupChatScreen() {
 
     sendMessage(payload)
     setInputText('')
+    setQuotedMessage(null)
 
     setTimeout(() => {
       flashListRef.current?.scrollToEnd({ animated: true })
     }, 100)
-  }, [inputText, isConnected, groupId, currentUserId, dispatch, sendMessage])
+  }, [inputText, isConnected, groupId, currentUserId, dispatch, sendMessage, quotedMessage])
 
   const toggleVoiceInput = () => {
     setShowKeyboard(!showKeyboard)
     setShowEmojiPanel(false)
     setShowMorePanel(false)
+    scrollListToBottom(true)
   }
   // useEffect(() => {
   //   dispatch(clearAllMessages())  // 清除后删掉这行
@@ -541,6 +605,7 @@ export default function GroupChatScreen() {
       setShowEmojiPanel(true)
       setShowMorePanel(false)
     }
+    scrollListToBottom(true)
   }
 
   const toggleMorePanel = () => {
@@ -553,6 +618,7 @@ export default function GroupChatScreen() {
       setShowMorePanel(true)
       setShowEmojiPanel(false)
     }
+    scrollListToBottom(true)
   }
 
   const handleVoicePress = () => {
@@ -562,6 +628,7 @@ export default function GroupChatScreen() {
       setShowKeyboard(true)
       setShowEmojiPanel(false)
       setShowMorePanel(false)
+      scrollListToBottom(true)
     }
   }
 
@@ -625,237 +692,223 @@ export default function GroupChatScreen() {
         className="flex-1 bg-white"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
-        <View className="flex-1 justify-end">
-          <FlashList
-            ref={flashListRef}
-            data={messages}
-            extraData={`${messages.map(m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}:${m.extra ?? ''}`).join('|')}|${memberNameMap.size}|${memberAvatarMap.size}`}
-            keyExtractor={item => item.id}
-            renderItem={({ item }) => (
-              <MessageBubble
-                message={item}
-                currentUserId={currentUserId}
-                currentUserAvatar={currentUserAvatar}
-                senderAvatar={memberAvatarMap.get(String(item.source)) || ''}
-                allMessages={messages}
-                senderName={memberNameMap.get(String(item.source)) || '群成员'}
-              />
-            )}
-            estimatedItemSize={80}
-            contentContainerStyle={{
-              paddingTop: 10,
-              paddingBottom: 10,
-            }}
-            onStartReached={handleLoadOlder}
-            onStartReachedThreshold={0.1}
-            onContentSizeChange={() => {
-              if (!didInitialScrollRef.current && messages.length) {
-                flashListRef.current?.scrollToEnd({ animated: false })
-              }
-            }}
-            ListEmptyComponent={
-              historyLoading ? (
-                <View className="items-center py-10">
-                  <Text className="text-gray-400">加载中...</Text>
-                </View>
-              ) : (
-                <View className="items-center py-10">
-                  <Text className="text-gray-400">暂无消息记录</Text>
-                </View>
-              )
-            }
-          />
-
-          <View className="bg-white px-4 py-2 pb-10">
-            <View className="flex-row items-center bg-[#f5f5f5] rounded-xl">
-              <TouchableOpacity className="p-2" onPress={handleVoicePress}>
-                <Image
-                  source={
-                    showKeyboard
-                      ? require('@/assets/images/icon-keyboard.png')
-                      : require('@/assets/images/icon-voice.png')
+        <MessageActionMenuProvider>
+          <View className="flex-1 justify-end">
+            <FlashList
+              ref={flashListRef}
+              data={messages}
+              extraData={`${messages.map(m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}:${m.extra ?? ''}`).join('|')}|${memberNameMap.size}|${memberAvatarMap.size}|${highlightId ?? ''}`}
+              keyExtractor={item => item.id}
+              renderItem={({ item }) => (
+                <MessageBubble
+                  message={item}
+                  currentUserId={currentUserId}
+                  currentUserAvatar={currentUserAvatar}
+                  senderAvatar={memberAvatarMap.get(String(item.source)) || ''}
+                  allMessages={messages}
+                  senderName={memberNameMap.get(String(item.source)) || '群成员'}
+                  getSenderName={userId =>
+                    userId === currentUserId ? '我' : memberNameMap.get(String(userId)) || '群成员'
                   }
-                  style={{ width: 24, height: 24 }}
+                  onQuote={handleQuote}
+                  onLocateQuote={handleLocateQuote}
+                  highlighted={highlightId != null && String(item.id) === highlightId}
                 />
-              </TouchableOpacity>
-              {showKeyboard ? (
-                <TextInput
-                  className="flex-1 mx-2 px-4 bg-gray-100  rounded-full"
-                  placeholder="发消息..."
-                  placeholderTextColor="#9CA3AF"
-                  value={inputText}
-                  onChangeText={setInputText}
-                  multiline={false}
-                  maxLength={500}
-                  returnKeyType="send"
-                  blurOnSubmit={false}
-                  onSubmitEditing={handleSendMessage}
-                  textAlignVertical="center"
-                  style={{
-                    minHeight: 44,
-                    textAlignVertical: 'center',
-                    lineHeight: 20,
-                    padding: 0,
-                    fontSize: 16,
-                  }}
-                  onFocus={() => {
-                    setIsManuallyDismissKeyboard(false)
-                    setShowKeyboard(true)
+              )}
+              onScrollToIndexFailed={({ index }) => {
+                flashListRef.current?.scrollToOffset({
+                  offset: Math.max(0, index * 80),
+                  animated: true,
+                })
+              }}
+              estimatedItemSize={80}
+              contentContainerStyle={{
+                paddingTop: 10,
+                paddingBottom: 10,
+              }}
+              onScrollBeginDrag={() => {
+                userDraggedRef.current = true
+              }}
+              onStartReached={() => {
+                if (!userDraggedRef.current) return
+                handleLoadOlder()
+              }}
+              onStartReachedThreshold={0.1}
+              onContentSizeChange={() => {
+                if (!didInitialScrollRef.current && messages.length) {
+                  flashListRef.current?.scrollToEnd({ animated: false })
+                }
+              }}
+              ListEmptyComponent={
+                historyLoading ? (
+                  <View className="items-center py-10">
+                    <Text className="text-gray-400">加载中...</Text>
+                  </View>
+                ) : (
+                  <View className="items-center py-10">
+                    <Text className="text-gray-400">暂无消息记录</Text>
+                  </View>
+                )
+              }
+            />
+
+            <View className="bg-white px-4 py-2 pb-10">
+              {quotedMessage ? (
+                <QuoteDraftBar
+                  message={quotedMessage}
+                  senderName={
+                    quotedMessage.source === currentUserId
+                      ? '我'
+                      : memberNameMap.get(String(quotedMessage.source)) || '群成员'
+                  }
+                  onClear={() => setQuotedMessage(null)}
+                />
+              ) : null}
+              <ChatComposer
+                ref={inputRef}
+                value={inputText}
+                onChangeText={setInputText}
+                onSend={handleSendMessage}
+                showKeyboard={showKeyboard}
+                onVoicePress={handleVoicePress}
+                onEmojiPress={toggleEmojiPanel}
+                onMorePress={toggleMorePanel}
+                onFocus={() => {
+                  setIsManuallyDismissKeyboard(false)
+                  setShowKeyboard(true)
+                  setShowEmojiPanel(false)
+                  setShowMorePanel(false)
+                  scrollListToBottom(true)
+                }}
+                onBlur={() => {
+                  if (!isManuallyDismissKeyboard) {
                     setShowEmojiPanel(false)
                     setShowMorePanel(false)
-                  }}
-                  onBlur={() => {
-                    if (!isManuallyDismissKeyboard) {
-                      setShowEmojiPanel(false)
-                      setShowMorePanel(false)
-                    }
-                    setIsManuallyDismissKeyboard(false)
-                  }}
-                />
-              ) : (
-                <TouchableOpacity
-                  className="flex-1 mx-2 px-4 py-3 bg-gray-100 rounded-full items-center justify-center"
-                  onPressIn={() => console.log('开始录音')}
-                  onPressOut={() => console.log('结束录音')}
-                >
-                  <Text className="text-gray-600 text-base font-medium">按住 说话</Text>
-                </TouchableOpacity>
+                  }
+                  setIsManuallyDismissKeyboard(false)
+                }}
+              />
+
+              {showEmojiPanel && (
+                <View className="bg-white py-2  mt-1" style={{ maxHeight: 200 }}>
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={{ paddingHorizontal: 2 }}
+                  >
+                    <View className="flex-row flex-wrap" style={{ width: '100%' }}>
+                      {emojis.map((emoji, index) => (
+                        <TouchableOpacity
+                          key={index}
+                          className="p-2"
+                          onPress={() => handleEmojiSelect(emoji)}
+                          style={{
+                            width: '12.5%',
+                            aspectRatio: 1,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Text className="text-2xl">{emoji}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </View>
               )}
 
-              <TouchableOpacity className="p-2" onPress={toggleEmojiPanel}>
-                <Image
-                  source={require('@/assets/images/icon-smiling.png')}
-                  style={{ width: 24, height: 24 }}
-                />
-              </TouchableOpacity>
-
-              <TouchableOpacity className="p-2" onPress={toggleMorePanel}>
-                <Image
-                  source={require('@/assets/images/icon-add.png')}
-                  style={{ width: 24, height: 24 }}
-                />
-              </TouchableOpacity>
-            </View>
-
-            {showEmojiPanel && (
-              <View className="bg-white py-2  mt-1" style={{ maxHeight: 200 }}>
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  contentContainerStyle={{ paddingHorizontal: 2 }}
-                >
-                  <View className="flex-row flex-wrap" style={{ width: '100%' }}>
-                    {emojis.map((emoji, index) => (
-                      <TouchableOpacity
-                        key={index}
-                        className="p-2"
-                        onPress={() => handleEmojiSelect(emoji)}
-                        style={{
-                          width: '12.5%',
-                          aspectRatio: 1,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
+              {showMorePanel && (
+                <View className="bg-white py-6  mt-1" style={{ maxHeight: 200 }}>
+                  <View className="flex-row flex-wrap justify-space-between">
+                    <TouchableOpacity
+                      className="items-center mb-4"
+                      style={{ width: '25%' }}
+                      onPress={() => handleMoreAction('album')}
+                    >
+                      <View
+                        className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
+                        style={{ width: 60, height: 60 }}
                       >
-                        <Text className="text-2xl">{emoji}</Text>
-                      </TouchableOpacity>
-                    ))}
+                        <Image
+                          source={require('@/assets/images/icon-images.png')}
+                          style={{ width: 28, height: 25 }}
+                        />
+                      </View>
+                      <Text className="text-xs text-[#9B9B9B]">相册</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      className="items-center mb-4"
+                      style={{ width: '25%' }}
+                      onPress={() => handleMoreAction('camera')}
+                    >
+                      <View
+                        className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
+                        style={{ width: 60, height: 60 }}
+                      >
+                        <Image
+                          source={require('@/assets/images/icon-camera.png')}
+                          style={{ width: 26, height: 26 }}
+                        />
+                      </View>
+                      <Text className="text-xs text-[#9B9B9B]">相机</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      className="items-center mb-4"
+                      style={{ width: '25%' }}
+                      onPress={() => handleMoreAction('file')}
+                    >
+                      <View
+                        className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
+                        style={{ width: 60, height: 60 }}
+                      >
+                        <Image
+                          source={require('@/assets/images/icon-folder.png')}
+                          style={{ width: 28, height: 25 }}
+                        />
+                      </View>
+                      <Text className="text-xs text-[#9B9B9B]">文件</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      className="items-center mb-4"
+                      style={{ width: '25%' }}
+                      onPress={() => handleMoreAction('voiceCall')}
+                    >
+                      <View
+                        className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
+                        style={{ width: 60, height: 60 }}
+                      >
+                        <Image
+                          source={require('@/assets/images/icon-phone.png')}
+                          style={{ width: 28, height: 25 }}
+                        />
+                      </View>
+                      <Text className="text-xs text-[#9B9B9B]">语音通话</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      className="items-center mb-4"
+                      style={{ width: '25%' }}
+                      onPress={() => handleMoreAction('live')}
+                    >
+                      <View
+                        className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
+                        style={{ width: 60, height: 60 }}
+                      >
+                        <Image
+                          source={require('@/assets/images/icon-play-circle.png')}
+                          style={{ width: 28, height: 25 }}
+                        />
+                      </View>
+                      <Text className="text-xs text-[#9B9B9B]">发送直播</Text>
+                    </TouchableOpacity>
                   </View>
-                </ScrollView>
-              </View>
-            )}
-
-            {showMorePanel && (
-              <View className="bg-white py-6  mt-1" style={{ maxHeight: 200 }}>
-                <View className="flex-row flex-wrap justify-space-between">
-                  <TouchableOpacity
-                    className="items-center mb-4"
-                    style={{ width: '25%' }}
-                    onPress={() => handleMoreAction('album')}
-                  >
-                    <View
-                      className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                      style={{ width: 60, height: 60 }}
-                    >
-                      <Image
-                        source={require('@/assets/images/icon-images.png')}
-                        style={{ width: 28, height: 25 }}
-                      />
-                    </View>
-                    <Text className="text-xs text-[#9B9B9B]">相册</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    className="items-center mb-4"
-                    style={{ width: '25%' }}
-                    onPress={() => handleMoreAction('camera')}
-                  >
-                    <View
-                      className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                      style={{ width: 60, height: 60 }}
-                    >
-                      <Image
-                        source={require('@/assets/images/icon-camera.png')}
-                        style={{ width: 26, height: 26 }}
-                      />
-                    </View>
-                    <Text className="text-xs text-[#9B9B9B]">相机</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    className="items-center mb-4"
-                    style={{ width: '25%' }}
-                    onPress={() => handleMoreAction('file')}
-                  >
-                    <View
-                      className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                      style={{ width: 60, height: 60 }}
-                    >
-                      <Image
-                        source={require('@/assets/images/icon-folder.png')}
-                        style={{ width: 28, height: 25 }}
-                      />
-                    </View>
-                    <Text className="text-xs text-[#9B9B9B]">文件</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    className="items-center mb-4"
-                    style={{ width: '25%' }}
-                    onPress={() => handleMoreAction('voiceCall')}
-                  >
-                    <View
-                      className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                      style={{ width: 60, height: 60 }}
-                    >
-                      <Image
-                        source={require('@/assets/images/icon-phone.png')}
-                        style={{ width: 28, height: 25 }}
-                      />
-                    </View>
-                    <Text className="text-xs text-[#9B9B9B]">语音通话</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    className="items-center mb-4"
-                    style={{ width: '25%' }}
-                    onPress={() => handleMoreAction('live')}
-                  >
-                    <View
-                      className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                      style={{ width: 60, height: 60 }}
-                    >
-                      <Image
-                        source={require('@/assets/images/icon-play-circle.png')}
-                        style={{ width: 28, height: 25 }}
-                      />
-                    </View>
-                    <Text className="text-xs text-[#9B9B9B]">发送直播</Text>
-                  </TouchableOpacity>
                 </View>
-              </View>
-            )}
+              )}
+            </View>
           </View>
-        </View>
+        </MessageActionMenuProvider>
       </KeyboardAvoidingView>
     </>
   )

@@ -60,7 +60,7 @@ export default function GroupDetail() {
     const participants = Array.isArray(groupDetailData?.participants)
       ? groupDetailData.participants
       : []
-    const shown = participants.slice(0, 7)
+    const shown = participants.slice(0, 9)
     return [...shown, { isInvite: true }]
   }, [groupDetailData])
   const isManager = useMemo(() => {

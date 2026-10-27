@@ -85,6 +85,18 @@ export function parseMediaExtra(extra?: string): { width: number; height: number
   return null
 }
 
+export function getMessagePreview(message: WSMessage): string {
+  if (message.ctype === 'text') return message.text?.content?.trim() || '[文本]'
+  if (message.ctype === 'voice') return '[语音]'
+  if (message.ctype === 'link') return message.link?.title || '[链接]'
+  if (message.ctype === 'file') return message.file?.name ? `[文件] ${message.file.name}` : '[文件]'
+  if (message.ctype === 'media') {
+    if (message.media?.type === 'video') return '[视频]'
+    return '[图片]'
+  }
+  return '[消息]'
+}
+
 // 发送消息时的参数
 export interface SendMessagePayload {
   destination: number

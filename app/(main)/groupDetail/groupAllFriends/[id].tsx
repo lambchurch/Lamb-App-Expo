@@ -1,7 +1,7 @@
 import { FlashList } from '@shopify/flash-list'
+import { Image } from 'expo-image'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
 import { useMemo, useRef } from 'react'
-import { Image } from 'expo-image'
 import { TouchableOpacity, View, Text } from 'react-native'
 
 import { ShowWrapper } from '@/components'
@@ -13,7 +13,8 @@ function toMember(item: any) {
   const user = item?.contactee || item?.user || item
   return {
     id: user?.id ?? item?.id,
-    displayName: user?.displayName || user?.nickname || item?.displayName || item?.nickname || '未知',
+    displayName:
+      user?.displayName || user?.nickname || item?.displayName || item?.nickname || '未知',
     avatar: user?.avatar || item?.avatar || '',
   }
 }
@@ -170,43 +171,51 @@ export default function GroupAllFriends() {
             data={listData}
             ref={flashListRef}
             extraData={listData.length}
+            keyExtractor={(item, index) => {
+              if (item.type === 'header') return `header-${item.title}-${index}`
+              return `member-${item.data?.id ?? index}`
+            }}
+            getItemType={item => item.type}
             renderItem={({ item }) => {
               if (item.type === 'header') {
                 return (
-                  <View className="text-[#737373] bg-[#fafbfc] px-4 py-2 text-xs">
-                    <Text className="font-medium">{item.title}</Text>
+                  <View
+                    className="bg-[#fafbfc] px-4 py-2"
+                    style={{ height: 36, justifyContent: 'center' }}
+                  >
+                    <Text className="text-xs font-medium text-[#737373]">{item.title}</Text>
                   </View>
                 )
               }
-              if (item.type === 'item') {
-                const member = item.data
-                return (
-                  <TouchableOpacity
-                    className="flex flex-row px-4 items-center bg-white"
-                    onPress={() => goToFriendsDetails(member)}
-                  >
-                    <Image
-                      className="rounded-lg my-2"
-                      style={{ width: 36, height: 36 }}
-                      contentFit="cover"
-                      cachePolicy="memory-disk"
-                      recyclingKey={member.avatar || `member-${member.id}`}
-                      source={
-                        member.avatar
-                          ? { uri: member.avatar, width: 72, height: 72 }
-                          : require('@/assets/images/friends.png')
-                      }
-                    />
-                    <View className="flex-1 h-14 flex-row items-center ml-4 border-b border-[#000]/5">
-                      <Text className="text-base">{member.displayName || '未知好友'}</Text>
-                    </View>
-                  </TouchableOpacity>
-                )
-              }
-              return null
+              const member = item.data
+              return (
+                <TouchableOpacity
+                  className="flex flex-row px-4 items-center bg-white"
+                  style={{ height: 56 }}
+                  onPress={() => goToFriendsDetails(member)}
+                >
+                  <Image
+                    className="rounded-lg"
+                    style={{ width: 36, height: 36 }}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={member.avatar || `member-${member.id}`}
+                    source={
+                      member.avatar
+                        ? { uri: member.avatar, width: 72, height: 72 }
+                        : require('@/assets/images/friends.png')
+                    }
+                  />
+                  <View className="flex-1 h-14 flex-row items-center ml-4 border-b border-[#000]/5">
+                    <Text className="text-base">{member.displayName || '未知好友'}</Text>
+                  </View>
+                </TouchableOpacity>
+              )
             }}
             stickyHeaderIndices={stickyHeaderIndices}
-            estimatedItemSize={50}
+            estimatedItemSize={56}
+            bounces={false}
+            overScrollMode="never"
           />
           {groupedFriends.length > 0 && renderIndexList()}
         </View>

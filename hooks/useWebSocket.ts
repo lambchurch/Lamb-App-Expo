@@ -1,5 +1,5 @@
 import { useEffect, useCallback, useRef, useState } from 'react'
-import { AppState, AppStateStatus } from 'react-native'
+import { AppState, AppStateStatus, DeviceEventEmitter } from 'react-native'
 
 import { useAppDispatch, useAppSelector } from './useRedux'
 
@@ -11,6 +11,7 @@ import WebSocketService from '@/services/websocket.service'
 import { userLogout } from '@/store'
 import { addMessage, syncHistoryMessages } from '@/store/slices/messages.slice'
 import { SendMessagePayload, WSMessage } from '@/types/message'
+import { HISTORY_RESYNC_EVENT } from '@/utils/openPushConversation'
 
 /**
  * 应用级 WS 生命周期：登录后先拉历史，再在前台保持长连接；进后台断开，回前台重拉历史后重连。
@@ -64,7 +65,7 @@ export function useWebSocketGateway() {
     isError: historyError,
     isFetching: historyFetching,
   } = useGetMessageHistoryQuery(
-    { fromId: fromId ?? 0 },
+    { fromId: fromId ?? 0, resumeKey },
     {
       skip: skipHistory,
       refetchOnMountOrArgChange: true,
@@ -106,9 +107,13 @@ export function useWebSocketGateway() {
 
     syncConnection(AppState.currentState)
     const sub = AppState.addEventListener('change', syncConnection)
+    const resyncSub = DeviceEventEmitter.addListener(HISTORY_RESYNC_EVENT, () => {
+      setResumeKey(key => key + 1)
+    })
 
     return () => {
       sub.remove()
+      resyncSub.remove()
       unsubscribeMessage()
       unsubscribeAuthExpired()
       ws.disconnect()

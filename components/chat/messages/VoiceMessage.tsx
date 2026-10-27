@@ -7,9 +7,10 @@ import { WSMessage } from '@/types/message'
 interface Props {
   message: WSMessage
   isMine: boolean
+  onLongPress?: () => void
 }
 
-export default function VoiceMessage({ message, isMine }: Props) {
+export default function VoiceMessage({ message, isMine, onLongPress }: Props) {
   const [isPlaying, setIsPlaying] = useState(false)
   const duration = message.voice?.duration ?? 0
 
@@ -28,6 +29,8 @@ export default function VoiceMessage({ message, isMine }: Props) {
   return (
     <TouchableOpacity
       onPress={handlePlay}
+      onLongPress={onLongPress}
+      delayLongPress={350}
       className="flex-row items-center"
       style={{ minWidth: 80 + Math.min(duration * 3, 150) }}
     >

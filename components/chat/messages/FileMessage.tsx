@@ -14,6 +14,7 @@ import { WSMessage } from '@/types/message'
 interface Props {
   message: WSMessage
   isMine: boolean
+  onLongPress?: () => void
 }
 
 const FILE_BADGE: Record<string, { label: string; bg: string }> = {
@@ -48,7 +49,7 @@ function isLocalUri(url?: string) {
   return url.startsWith('file:') || url.startsWith('content:') || url.startsWith('ph://')
 }
 
-export default function FileMessage({ message }: Props) {
+export default function FileMessage({ message, onLongPress }: Props) {
   const file = message.file
   const token = useAppSelector((state: any) => state.user.token)
   const [downloaded, setDownloaded] = useState(false)
@@ -132,7 +133,12 @@ export default function FileMessage({ message }: Props) {
   }
 
   const handleLongPress = () => {
-    if (!file || uploading) return
+    if (uploading) return
+    if (onLongPress) {
+      onLongPress()
+      return
+    }
+    if (!file) return
     Alert.alert(file.name, undefined, [
       { text: '打开', onPress: () => openOrShare(file.name) },
       { text: '另存为', onPress: () => openOrShare('另存为') },

@@ -1,4 +1,5 @@
 import { router } from 'expo-router'
+import { DeviceEventEmitter } from 'react-native'
 
 type PushExtras = {
   dtype: string
@@ -7,13 +8,21 @@ type PushExtras = {
   avatar?: string
 }
 
+export const HISTORY_RESYNC_EVENT = 'im:resync-history'
+
 let lastOpened = ''
+let lastResyncAt = 0
 
 export function openPushConversation(extras: PushExtras) {
   const id = String(extras.destination || '')
   if (!id) return
   const dtype = extras.dtype === 'group' ? 'group' : 'member'
   const key = `${dtype}:${id}`
+  const now = Date.now()
+  if (now - lastResyncAt > 400) {
+    lastResyncAt = now
+    DeviceEventEmitter.emit(HISTORY_RESYNC_EVENT)
+  }
   if (lastOpened === key) return
   lastOpened = key
   setTimeout(() => {
