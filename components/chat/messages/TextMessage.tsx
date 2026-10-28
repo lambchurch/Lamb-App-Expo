@@ -35,38 +35,40 @@ export default function TextMessage({ message, isMine, selecting, onSelectionCha
     }
   }, [selecting, text.length])
 
-  if (selecting) {
-    return (
-      <TextInput
-        ref={inputRef}
-        value={text}
-        multiline
-        showSoftInputOnFocus={false}
-        selectTextOnFocus
-        contextMenuHidden
-        underlineColorAndroid="transparent"
-        {...(forcedSelection ? { selection: forcedSelection } : {})}
-        selectionColor={isMine ? 'rgba(255,255,255,0.45)' : 'rgba(22,119,255,0.35)'}
-        onSelectionChange={event => {
-          const { start, end } = event.nativeEvent.selection
-          onSelectionChange?.(start, end)
-        }}
-        style={{
-          fontSize: 16,
-          color,
-          padding: 0,
-          margin: 0,
-          minWidth: 24,
-        }}
-      />
-    )
-  }
-
   return (
     <View>
-      <Text className={`text-base leading-6 ${isMine ? 'text-white' : 'text-[#4D4D4C]'}`}>
-        {text}
-      </Text>
+      {selecting ? (
+        <TextInput
+          ref={inputRef}
+          value={text}
+          multiline
+          scrollEnabled={false}
+          showSoftInputOnFocus={false}
+          selectTextOnFocus
+          contextMenuHidden
+          underlineColorAndroid="transparent"
+          textAlignVertical="top"
+          {...(forcedSelection ? { selection: forcedSelection } : {})}
+          selectionColor={isMine ? 'rgba(255,255,255,0.45)' : 'rgba(22,119,255,0.35)'}
+          onSelectionChange={event => {
+            const { start, end } = event.nativeEvent.selection
+            onSelectionChange?.(start, end)
+          }}
+          style={{
+            fontSize: 16,
+            lineHeight: 24,
+            color,
+            padding: 0,
+            margin: 0,
+            minWidth: 24,
+            includeFontPadding: false,
+          }}
+        />
+      ) : (
+        <Text className={`text-base leading-6 ${isMine ? 'text-white' : 'text-[#4D4D4C]'}`}>
+          {text}
+        </Text>
+      )}
     </View>
   )
 }

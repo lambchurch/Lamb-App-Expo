@@ -15,7 +15,7 @@ function trimSlash(value?: string) {
 }
 
 export const API_BASE_URL = trimSlash(
-  extra.apiBaseUrl || process.env.EXPO_PUBLIC_BASE_URL || 'http://ark-im.dev.psyche2024.com'
+  extra.apiBaseUrl || process.env.EXPO_PUBLIC_BASE_URL || 'https://ark-im.dev.psyche2024.com'
 )
 
 export const WS_BASE_URL =

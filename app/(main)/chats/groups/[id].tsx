@@ -14,6 +14,7 @@ import {
   Platform,
   Alert,
   Keyboard,
+  Dimensions,
 } from 'react-native'
 import Toast from 'react-native-toast-message'
 import { v4 as uuidv4 } from 'uuid'
@@ -24,7 +25,7 @@ import MessageBubble from '@/components/chat/MessageBubble'
 import QuoteDraftBar from '@/components/chat/QuoteDraftBar'
 import Icons from '@/components/common/Icons'
 import { emojis } from '@/components/emojis'
-import { useBindActiveChat, useUserInfo } from '@/hooks'
+import { useBindActiveChat, useKeyboardHeight, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
 import { useGetGroupDetailQuery } from '@/services'
@@ -77,10 +78,20 @@ export default function GroupChatScreen() {
   }, [storeMessages])
 
   const [inputText, setInputText] = useState('')
+  const keyboardHeight = useKeyboardHeight()
+  const [composerFocused, setComposerFocused] = useState(false)
   const [showKeyboard, setShowKeyboard] = useState(true)
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [showMorePanel, setShowMorePanel] = useState(false)
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
+  const androidKeyboardInset =
+    Platform.OS === 'android' && showKeyboard && !showEmojiPanel && !showMorePanel
+      ? keyboardHeight > 80
+        ? keyboardHeight
+        : composerFocused
+          ? Math.round(Dimensions.get('window').height * 0.36)
+          : 0
+      : 0
   const [quotedMessage, setQuotedMessage] = useState<WSMessage | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -551,7 +562,7 @@ export default function GroupChatScreen() {
 
   const handleSendMessage = useCallback(() => {
     if (!inputText.trim()) {
-      Alert.alert('提示', '请输入消息内容')
+      // Alert.alert('提示', '请输入消息内容')
       return
     }
 
@@ -587,6 +598,8 @@ export default function GroupChatScreen() {
   }, [inputText, isConnected, groupId, currentUserId, dispatch, sendMessage, quotedMessage])
 
   const toggleVoiceInput = () => {
+    Keyboard.dismiss()
+    setComposerFocused(false)
     setShowKeyboard(!showKeyboard)
     setShowEmojiPanel(false)
     setShowMorePanel(false)
@@ -693,7 +706,12 @@ export default function GroupChatScreen() {
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
         <MessageActionMenuProvider>
-          <View className="flex-1 justify-end">
+          <View
+            style={{
+              flex: 1,
+              paddingBottom: androidKeyboardInset,
+            }}
+          >
             <FlashList
               ref={flashListRef}
               data={messages}
@@ -722,6 +740,7 @@ export default function GroupChatScreen() {
                 })
               }}
               estimatedItemSize={80}
+              style={{ flex: 1 }}
               contentContainerStyle={{
                 paddingTop: 10,
                 paddingBottom: 10,
@@ -752,7 +771,10 @@ export default function GroupChatScreen() {
               }
             />
 
-            <View className="bg-white px-4 py-2 pb-10">
+            <View
+              className="bg-white px-4 py-2"
+              style={{ paddingBottom: androidKeyboardInset > 0 ? 8 : 40 }}
+            >
               {quotedMessage ? (
                 <QuoteDraftBar
                   message={quotedMessage}
@@ -774,6 +796,7 @@ export default function GroupChatScreen() {
                 onEmojiPress={toggleEmojiPanel}
                 onMorePress={toggleMorePanel}
                 onFocus={() => {
+                  setComposerFocused(true)
                   setIsManuallyDismissKeyboard(false)
                   setShowKeyboard(true)
                   setShowEmojiPanel(false)
@@ -781,6 +804,7 @@ export default function GroupChatScreen() {
                   scrollListToBottom(true)
                 }}
                 onBlur={() => {
+                  setComposerFocused(false)
                   if (!isManuallyDismissKeyboard) {
                     setShowEmojiPanel(false)
                     setShowMorePanel(false)

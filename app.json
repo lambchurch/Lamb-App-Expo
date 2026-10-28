@@ -53,7 +53,8 @@
       "package": "com.psyche2024.connect",
       "versionCode": 1,
       "usesCleartextTraffic": true,
-      "edgeToEdgeEnabled": false
+      "edgeToEdgeEnabled": false,
+      "softwareKeyboardLayoutMode": "pan"
     },
     "androidStatusBar": {
       "backgroundColor": "#ffffff",
@@ -129,8 +130,8 @@
       "eas": {
         "projectId": "bce22f83-cfdd-4ee0-bc1f-796e72a9fc83"
       },
-      "apiBaseUrl": "http://ark-im.dev.psyche2024.com",
-      "wsUrl": "ws://ark-im.dev.psyche2024.com",
+      "apiBaseUrl": "https://ark-im.dev.psyche2024.com",
+      "wsUrl": "wss://ark-im.dev.psyche2024.com",
       "getui": {
         "appId": "",
         "appKey": "",

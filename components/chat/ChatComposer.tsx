@@ -20,6 +20,7 @@ import { emojis } from '@/components/emojis'
 
 const LINE_HEIGHT = 22
 const TWO_LINE_HEIGHT = LINE_HEIGHT * 2
+const INPUT_PAD_X = 12
 
 interface Props {
   value: string
@@ -51,7 +52,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
   const [expanded, setExpanded] = useState(false)
   const [showOverlayEmoji, setShowOverlayEmoji] = useState(false)
   const [listening, setListening] = useState(false)
-  const [textWidth, setTextWidth] = useState(0)
+  const [innerWidth, setInnerWidth] = useState(0)
   const [measuredHeight, setMeasuredHeight] = useState(LINE_HEIGHT)
   const overlayInputRef = useRef<TextInput>(null)
   const valueRef = useRef(value)
@@ -179,17 +180,20 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
 
         {showKeyboard ? (
           <View className="flex-1 mx-2 my-1 py-2 bg-gray-100 rounded-2xl flex-row items-start">
-            {textWidth > 0 ? (
+            {innerWidth > 0 ? (
               <Text
                 pointerEvents="none"
                 style={{
                   position: 'absolute',
                   opacity: 0,
-                  width: textWidth,
+                  width: innerWidth,
                   fontSize: 16,
                   lineHeight: LINE_HEIGHT,
                 }}
-                onLayout={event => setMeasuredHeight(Math.ceil(event.nativeEvent.layout.height))}
+                onLayout={event => {
+                  const next = Math.ceil(event.nativeEvent.layout.height)
+                  setMeasuredHeight(prev => (prev === next ? prev : next))
+                }}
               >
                 {value || ' '}
               </Text>
@@ -209,8 +213,10 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
               textAlignVertical="top"
               scrollEnabled={showExpand}
               onLayout={event => {
-                const next = Math.floor(event.nativeEvent.layout.width)
-                if (next > 0 && next !== textWidth) setTextWidth(next)
+                const next = Math.floor(event.nativeEvent.layout.width) - INPUT_PAD_X * 2
+                if (next > 0) {
+                  setInnerWidth(prev => (prev === next ? prev : next))
+                }
               }}
               onFocus={onFocus}
               onBlur={onBlur}
@@ -220,7 +226,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
                 fontSize: 16,
                 paddingTop: 0,
                 paddingBottom: 0,
-                paddingHorizontal: 12,
+                paddingHorizontal: INPUT_PAD_X,
                 margin: 0,
               }}
             />

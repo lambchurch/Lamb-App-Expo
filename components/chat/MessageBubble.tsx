@@ -205,13 +205,14 @@ export default function MessageBubble({
             {senderName}
           </Text>
         ) : null}
-        {selecting ? (
-          bubbleBody
-        ) : (
-          <Pressable onLongPress={openMenu} delayLongPress={350}>
-            {bubbleBody}
-          </Pressable>
-        )}
+        <Pressable
+          onLongPress={openMenu}
+          delayLongPress={350}
+          disabled={selecting}
+          pointerEvents={selecting ? 'box-none' : 'auto'}
+        >
+          {bubbleBody}
+        </Pressable>
         {quoteBlock}
 
         <Text className="text-[10px] text-gray-400 mt-1 px-1">{timeText}</Text>

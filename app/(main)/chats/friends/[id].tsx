@@ -14,6 +14,7 @@ import {
   Platform,
   Alert,
   Keyboard,
+  Dimensions,
 } from 'react-native'
 import Toast from 'react-native-toast-message'
 import { v4 as uuidv4 } from 'uuid'
@@ -24,7 +25,7 @@ import MessageBubble from '@/components/chat/MessageBubble'
 import QuoteDraftBar from '@/components/chat/QuoteDraftBar'
 import Icons from '@/components/common/Icons'
 import { emojis } from '@/components/emojis'
-import { useBindActiveChat, useUserInfo } from '@/hooks'
+import { useBindActiveChat, useKeyboardHeight, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
 import {
@@ -89,6 +90,7 @@ export default function ChatScreen() {
   }, [storeMessages])
 
   const [inputText, setInputText] = useState('')
+  const keyboardHeight = useKeyboardHeight()
   const [showKeyboard, setShowKeyboard] = useState(true)
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [showMorePanel, setShowMorePanel] = useState(false)
@@ -523,7 +525,7 @@ export default function ChatScreen() {
 
   const handleSendMessage = useCallback(() => {
     if (!inputText.trim()) {
-      Alert.alert('提示', '请输入消息内容')
+      // Alert.alert('提示', '请输入消息内容')
       return
     }
 
@@ -559,6 +561,7 @@ export default function ChatScreen() {
   }, [inputText, isConnected, friendId, currentUserId, dispatch, sendMessage, quotedMessage])
 
   const toggleVoiceInput = () => {
+    Keyboard.dismiss()
     setShowKeyboard(!showKeyboard)
     setShowEmojiPanel(false)
     setShowMorePanel(false)
@@ -656,6 +659,11 @@ export default function ChatScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1 bg-white"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+        style={
+          Platform.OS === 'android' && showKeyboard
+            ? { flex: 1, paddingBottom: keyboardHeight }
+            : undefined
+        }
       >
         <MessageActionMenuProvider>
           <View className="flex-1 justify-end">
@@ -714,7 +722,10 @@ export default function ChatScreen() {
               }
             />
 
-            <View className="bg-white px-4 py-2 pb-10">
+            <View
+              className="bg-white px-4 py-2"
+              style={{ paddingBottom: showKeyboard && keyboardHeight > 0 ? 8 : 40 }}
+            >
               {quotedMessage ? (
                 <QuoteDraftBar
                   message={quotedMessage}
