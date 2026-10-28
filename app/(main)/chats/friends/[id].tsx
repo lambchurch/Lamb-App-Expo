@@ -14,7 +14,6 @@ import {
   Platform,
   Alert,
   Keyboard,
-  Dimensions,
 } from 'react-native'
 import Toast from 'react-native-toast-message'
 import { v4 as uuidv4 } from 'uuid'
@@ -659,11 +658,6 @@ export default function ChatScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1 bg-white"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
-        style={
-          Platform.OS === 'android' && showKeyboard
-            ? { flex: 1, paddingBottom: keyboardHeight }
-            : undefined
-        }
       >
         <MessageActionMenuProvider>
           <View className="flex-1 justify-end">

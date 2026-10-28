@@ -20,6 +20,9 @@ import { emojis } from '@/components/emojis'
 
 const LINE_HEIGHT = 22
 const TWO_LINE_HEIGHT = LINE_HEIGHT * 2
+const INPUT_PAD_Y = Platform.OS === 'android' ? 0 : 4
+const MIN_BOX_HEIGHT = LINE_HEIGHT + (Platform.OS === 'android' ? 10 : INPUT_PAD_Y * 2)
+const MAX_BOX_HEIGHT = TWO_LINE_HEIGHT + (Platform.OS === 'android' ? 4 : INPUT_PAD_Y * 2)
 const INPUT_PAD_X = 12
 
 interface Props {
@@ -63,7 +66,11 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
   onChangeTextRef.current = onChangeText
 
   const showExpand = measuredHeight > TWO_LINE_HEIGHT + 1
-  const visibleHeight = Math.min(TWO_LINE_HEIGHT, Math.max(LINE_HEIGHT, measuredHeight))
+  const contentLines = value ? measuredHeight : LINE_HEIGHT
+  const visibleHeight = Math.min(
+    MAX_BOX_HEIGHT,
+    Math.max(MIN_BOX_HEIGHT, contentLines + INPUT_PAD_Y * 2)
+  )
 
   const stopListening = useCallback(() => {
     const wasListening = listeningRef.current
@@ -179,7 +186,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
         </View>
 
         {showKeyboard ? (
-          <View className="flex-1 mx-2 my-1 py-2 bg-gray-100 rounded-2xl flex-row items-start">
+          <View className="flex-1 mx-2 my-1 bg-gray-100 rounded-2xl flex-row items-center">
             {innerWidth > 0 ? (
               <Text
                 pointerEvents="none"
@@ -192,6 +199,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
                 }}
                 onLayout={event => {
                   const next = Math.ceil(event.nativeEvent.layout.height)
+                  if (next < LINE_HEIGHT || next > LINE_HEIGHT * 8) return
                   setMeasuredHeight(prev => (prev === next ? prev : next))
                 }}
               >
@@ -210,7 +218,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
               returnKeyType="send"
               blurOnSubmit
               onSubmitEditing={onSend}
-              textAlignVertical="top"
+              textAlignVertical={visibleHeight > MIN_BOX_HEIGHT + 1 ? 'top' : 'center'}
               scrollEnabled={showExpand}
               onLayout={event => {
                 const next = Math.floor(event.nativeEvent.layout.width) - INPUT_PAD_X * 2
@@ -221,13 +229,16 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
               onFocus={onFocus}
               onBlur={onBlur}
               style={{
-                flex: 1,
+                width: '100%',
                 height: visibleHeight,
+                maxHeight: MAX_BOX_HEIGHT,
                 fontSize: 16,
-                paddingTop: 0,
-                paddingBottom: 0,
+                lineHeight: LINE_HEIGHT,
+                paddingTop: INPUT_PAD_Y,
+                paddingBottom: INPUT_PAD_Y,
                 paddingHorizontal: INPUT_PAD_X,
                 margin: 0,
+                ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
               }}
             />
           </View>

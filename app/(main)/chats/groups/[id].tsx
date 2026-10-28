@@ -14,7 +14,6 @@ import {
   Platform,
   Alert,
   Keyboard,
-  Dimensions,
 } from 'react-native'
 import Toast from 'react-native-toast-message'
 import { v4 as uuidv4 } from 'uuid'
@@ -79,19 +78,10 @@ export default function GroupChatScreen() {
 
   const [inputText, setInputText] = useState('')
   const keyboardHeight = useKeyboardHeight()
-  const [composerFocused, setComposerFocused] = useState(false)
   const [showKeyboard, setShowKeyboard] = useState(true)
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [showMorePanel, setShowMorePanel] = useState(false)
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
-  const androidKeyboardInset =
-    Platform.OS === 'android' && showKeyboard && !showEmojiPanel && !showMorePanel
-      ? keyboardHeight > 80
-        ? keyboardHeight
-        : composerFocused
-          ? Math.round(Dimensions.get('window').height * 0.36)
-          : 0
-      : 0
   const [quotedMessage, setQuotedMessage] = useState<WSMessage | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -599,7 +589,6 @@ export default function GroupChatScreen() {
 
   const toggleVoiceInput = () => {
     Keyboard.dismiss()
-    setComposerFocused(false)
     setShowKeyboard(!showKeyboard)
     setShowEmojiPanel(false)
     setShowMorePanel(false)
@@ -706,12 +695,7 @@ export default function GroupChatScreen() {
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
         <MessageActionMenuProvider>
-          <View
-            style={{
-              flex: 1,
-              paddingBottom: androidKeyboardInset,
-            }}
-          >
+          <View className="flex-1">
             <FlashList
               ref={flashListRef}
               data={messages}
@@ -773,7 +757,10 @@ export default function GroupChatScreen() {
 
             <View
               className="bg-white px-4 py-2"
-              style={{ paddingBottom: androidKeyboardInset > 0 ? 8 : 40 }}
+              style={{
+                paddingBottom:
+                  Platform.OS === 'android' && showKeyboard && keyboardHeight > 0 ? 8 : 40,
+              }}
             >
               {quotedMessage ? (
                 <QuoteDraftBar
@@ -796,7 +783,6 @@ export default function GroupChatScreen() {
                 onEmojiPress={toggleEmojiPanel}
                 onMorePress={toggleMorePanel}
                 onFocus={() => {
-                  setComposerFocused(true)
                   setIsManuallyDismissKeyboard(false)
                   setShowKeyboard(true)
                   setShowEmojiPanel(false)
@@ -804,7 +790,6 @@ export default function GroupChatScreen() {
                   scrollListToBottom(true)
                 }}
                 onBlur={() => {
-                  setComposerFocused(false)
                   if (!isManuallyDismissKeyboard) {
                     setShowEmojiPanel(false)
                     setShowMorePanel(false)
