@@ -667,10 +667,11 @@ export default function ChatScreen() {
         }
       >
         <MessageActionMenuProvider>
-          <View className="flex-1 justify-end">
+          <View className="flex-1">
             <FlashList
               ref={flashListRef}
               data={messages}
+              style={{ flex: 1 }}
               extraData={`${messages
                 .map(
                   m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}:${m.extra ?? ''}`
@@ -726,7 +727,11 @@ export default function ChatScreen() {
             <View
               className="bg-white px-4 py-2"
               style={{
-                paddingBottom: accessoryOpen || (showKeyboard && keyboardHeight > 0) ? 8 : 40,
+                paddingBottom:
+                  Platform.OS === 'android' &&
+                  (accessoryOpen || (showKeyboard && keyboardHeight > 0))
+                    ? 8
+                    : 40,
               }}
             >
               {quotedMessage ? (
