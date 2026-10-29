@@ -77,10 +77,11 @@ export default function GroupChatScreen() {
   }, [storeMessages])
 
   const [inputText, setInputText] = useState('')
-  const keyboardHeight = useKeyboardHeight()
+  const { height: keyboardHeight, panelHeight } = useKeyboardHeight()
   const [showKeyboard, setShowKeyboard] = useState(true)
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [showMorePanel, setShowMorePanel] = useState(false)
+  const accessoryOpen = showEmojiPanel || showMorePanel
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
   const [quotedMessage, setQuotedMessage] = useState<WSMessage | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
@@ -691,11 +692,19 @@ export default function GroupChatScreen() {
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        enabled={!accessoryOpen}
         className="flex-1 bg-white"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
         <MessageActionMenuProvider>
-          <View className="flex-1">
+          <View
+            className="flex-1"
+            style={
+              Platform.OS === 'android'
+                ? { paddingBottom: accessoryOpen ? 0 : keyboardHeight }
+                : undefined
+            }
+          >
             <FlashList
               ref={flashListRef}
               data={messages}
@@ -759,7 +768,10 @@ export default function GroupChatScreen() {
               className="bg-white px-4 py-2"
               style={{
                 paddingBottom:
-                  Platform.OS === 'android' && showKeyboard && keyboardHeight > 0 ? 8 : 40,
+                  Platform.OS === 'android' &&
+                  (accessoryOpen || (showKeyboard && keyboardHeight > 0))
+                    ? 8
+                    : 40,
               }}
             >
               {quotedMessage ? (
@@ -799,8 +811,9 @@ export default function GroupChatScreen() {
               />
 
               {showEmojiPanel && (
-                <View className="bg-white py-2  mt-1" style={{ maxHeight: 200 }}>
+                <View className="bg-white py-2" style={{ height: panelHeight }}>
                   <ScrollView
+                    style={{ flex: 1 }}
                     showsVerticalScrollIndicator={false}
                     contentContainerStyle={{ paddingHorizontal: 2 }}
                   >
@@ -826,7 +839,7 @@ export default function GroupChatScreen() {
               )}
 
               {showMorePanel && (
-                <View className="bg-white py-6  mt-1" style={{ maxHeight: 200 }}>
+                <View className="bg-white py-6" style={{ height: panelHeight }}>
                   <View className="flex-row flex-wrap justify-space-between">
                     <TouchableOpacity
                       className="items-center mb-4"

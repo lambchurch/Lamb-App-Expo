@@ -89,10 +89,11 @@ export default function ChatScreen() {
   }, [storeMessages])
 
   const [inputText, setInputText] = useState('')
-  const keyboardHeight = useKeyboardHeight()
+  const { height: keyboardHeight, panelHeight } = useKeyboardHeight()
   const [showKeyboard, setShowKeyboard] = useState(true)
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [showMorePanel, setShowMorePanel] = useState(false)
+  const accessoryOpen = showEmojiPanel || showMorePanel
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
   const [quotedMessage, setQuotedMessage] = useState<WSMessage | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
@@ -656,8 +657,14 @@ export default function ChatScreen() {
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        enabled={!accessoryOpen}
         className="flex-1 bg-white"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+        style={
+          Platform.OS === 'android'
+            ? { flex: 1, paddingBottom: accessoryOpen ? 0 : keyboardHeight }
+            : undefined
+        }
       >
         <MessageActionMenuProvider>
           <View className="flex-1 justify-end">
@@ -718,7 +725,9 @@ export default function ChatScreen() {
 
             <View
               className="bg-white px-4 py-2"
-              style={{ paddingBottom: showKeyboard && keyboardHeight > 0 ? 8 : 40 }}
+              style={{
+                paddingBottom: accessoryOpen || (showKeyboard && keyboardHeight > 0) ? 8 : 40,
+              }}
             >
               {quotedMessage ? (
                 <QuoteDraftBar
@@ -754,8 +763,9 @@ export default function ChatScreen() {
               />
 
               {showEmojiPanel && (
-                <View className="bg-white py-2  mt-1" style={{ maxHeight: 200 }}>
+                <View className="bg-white py-2" style={{ height: panelHeight }}>
                   <ScrollView
+                    style={{ flex: 1 }}
                     showsVerticalScrollIndicator={false}
                     contentContainerStyle={{ paddingHorizontal: 2 }}
                   >
@@ -781,7 +791,7 @@ export default function ChatScreen() {
               )}
 
               {showMorePanel && (
-                <View className="bg-white py-6  mt-1" style={{ maxHeight: 200 }}>
+                <View className="bg-white py-6" style={{ height: panelHeight }}>
                   <View className="flex-row flex-wrap justify-space-between">
                     <TouchableOpacity
                       className="items-center mb-4"
