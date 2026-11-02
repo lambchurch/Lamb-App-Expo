@@ -1,5 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy'
 import { Image } from 'expo-image'
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { Asset, requestPermissionsAsync } from 'expo-media-library'
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -133,6 +134,64 @@ async function ensureLocalImageFile(url: string, headers?: Record<string, string
     )
   }
   return result.uri
+}
+
+type AlbumImageKind = 'jpg' | 'png' | 'gif' | 'heic' | 'webp' | 'bmp' | 'unknown'
+
+function decodeBase64(value: string) {
+  const binary = globalThis.atob(value.replace(/\s/g, ''))
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+function hasBytes(bytes: Uint8Array, signature: number[], offset = 0) {
+  return signature.every((byte, index) => bytes[offset + index] === byte)
+}
+
+/** 相册按后缀判断格式。地址没有后缀时会先被存成 jpg，webp/heic/png 会被系统拒绝。 */
+function detectImageKind(bytes: Uint8Array): AlbumImageKind {
+  if (hasBytes(bytes, [0xff, 0xd8, 0xff])) return 'jpg'
+  if (hasBytes(bytes, [0x89, 0x50, 0x4e, 0x47])) return 'png'
+  if (hasBytes(bytes, [0x47, 0x49, 0x46, 0x38])) return 'gif'
+  if (hasBytes(bytes, [0x42, 0x4d])) return 'bmp'
+  if (hasBytes(bytes, [0x52, 0x49, 0x46, 0x46]) && hasBytes(bytes, [0x57, 0x45, 0x42, 0x50], 8)) {
+    return 'webp'
+  }
+  const brand = String.fromCharCode(...bytes.slice(4, 12))
+  if (brand.startsWith('ftyp')) {
+    if (/avif/i.test(brand)) return 'unknown'
+    if (/heic|heix|heif|mif1|msf1/i.test(brand)) return 'heic'
+  }
+  return 'unknown'
+}
+
+async function prepareAlbumImage(uri: string) {
+  if (Platform.OS !== 'ios') return uri
+  const head = await FileSystem.readAsStringAsync(uri, {
+    encoding: FileSystem.EncodingType.Base64,
+    position: 0,
+    length: 16,
+  })
+  const kind = detectImageKind(decodeBase64(head))
+  if (kind === 'jpg' || kind === 'png' || kind === 'gif' || kind === 'heic') {
+    if (uri.toLowerCase().endsWith(`.${kind}`)) return uri
+    const dest = `${uri.replace(/\.[a-z0-9]+$/i, '')}.${kind}`
+    await FileSystem.deleteAsync(dest, { idempotent: true })
+    await FileSystem.copyAsync({ from: uri, to: dest })
+    return dest
+  }
+  try {
+    const loaded = await Image.loadAsync(uri)
+    const rendered = await ImageManipulator.manipulate(loaded).renderAsync()
+    const saved = await rendered.saveAsync({ compress: 0.95, format: SaveFormat.JPEG })
+    return saved.uri
+  } catch {
+    if (uri.includes('/chat-saves/')) {
+      await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined)
+    }
+    throw new Error('这张图片无法保存到相册')
+  }
 }
 
 function UploadProgressRing({ progress }: { progress: number }) {
@@ -562,10 +621,16 @@ function ImagePreview({
         return
       }
       const localUri = await ensureLocalImageFile(current.url, imageHeaders)
-      await Asset.create(localUri)
+      const albumUri = await prepareAlbumImage(localUri)
+      await Asset.create(albumUri)
       showHint('已保存')
     } catch (err: any) {
-      showHint(err?.message || '保存失败')
+      const message = String(err?.message || '')
+      showHint(
+        /3302|PHPhotosErrorDomain/.test(message)
+          ? '系统相册无法保存这张图片'
+          : message || '保存失败'
+      )
     } finally {
       setSaving(false)
     }
