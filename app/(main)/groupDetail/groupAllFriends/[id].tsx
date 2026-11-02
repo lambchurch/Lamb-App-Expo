@@ -196,7 +196,7 @@ export default function GroupAllFriends() {
                 >
                   <Image
                     className="rounded-lg"
-                    style={{ width: 36, height: 36 }}
+                    style={{ width: 45, height: 45 }}
                     contentFit="cover"
                     cachePolicy="memory-disk"
                     recyclingKey={member.avatar || `member-${member.id}`}

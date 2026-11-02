@@ -367,7 +367,7 @@ const MessageItem = ({
       <TouchableOpacity className="flex flex-row px-4 items-center bg-white" onPress={onPress}>
         <Image
           className="rounded-lg my-2 "
-          style={{ width: 44, height: 44 }}
+          style={{ width: 45, height: 45 }}
           contentFit="cover"
           cachePolicy="memory-disk"
           recyclingKey={data.avatar || `chat-${data.chatKey}`}

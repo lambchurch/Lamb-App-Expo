@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import * as Device from 'expo-device'
 import {
   AppState,
   DeviceEventEmitter,
@@ -32,6 +33,7 @@ let started = false
 let listenersAttached = false
 let lastBoundCid = ''
 let lastBoundAuthToken = ''
+let bindInFlightCid = ''
 let bindEnabled = true
 
 type GetuiListener = { remove: () => void }
@@ -164,9 +166,9 @@ export function setGetuiDeviceBindEnabled(enabled: boolean) {
   bindEnabled = enabled
 }
 
-async function postGetuiDeviceApi(path: string, bodyToken: string) {
+async function postGetuiDeviceApi(path: string, body: Record<string, unknown>) {
   const authToken = await getToken()
-  if (!authToken || !bodyToken) return false
+  if (!authToken || !body.token) return false
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 5000)
   try {
@@ -176,7 +178,7 @@ async function postGetuiDeviceApi(path: string, bodyToken: string) {
         'Content-Type': 'application/json',
         'X-Token': authToken,
       },
-      body: JSON.stringify({ token: bodyToken }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     })
     const data = await res.json().catch(() => null)
@@ -195,26 +197,62 @@ async function postGetuiDeviceApi(path: string, bodyToken: string) {
   }
 }
 
+function getDeviceDescription() {
+  const constants = Platform.constants as {
+    Brand?: string
+    Manufacturer?: string
+    Model?: string
+    Release?: string
+  }
+  if (Platform.OS === 'android') {
+    const brand = constants.Brand || constants.Manufacturer || Device.brand || 'Android'
+    const model = constants.Model || Device.modelName || ''
+    const release = constants.Release || Device.osVersion || String(Platform.Version)
+    return [brand, model, `Android ${release}`].filter(Boolean).join(' ')
+  }
+  if (Platform.OS === 'ios') {
+    const model = Device.modelName || Device.modelId || 'iPhone'
+    return ['Apple', model, Device.osVersion].filter(Boolean).join(' ')
+  }
+  return Platform.OS
+}
+
 export async function bindGetuiDevice(cid?: string) {
   if (!bindEnabled) return
-  const clientId = cid || (await getStoredGetuiCid())
-  const authToken = await getToken()
-  if (!clientId || !authToken) return
-  if (lastBoundCid === clientId && lastBoundAuthToken === authToken) return
-  const ok = await postGetuiDeviceApi('/api/message/member/bind/device/getui', clientId)
-  if (ok) {
-    lastBoundCid = clientId
-    lastBoundAuthToken = authToken
+  const knownCid = cid || lastCid
+  if (knownCid && bindInFlightCid === knownCid) return
+  if (knownCid) bindInFlightCid = knownCid
+  try {
+    const clientId = knownCid || (await getStoredGetuiCid())
+    const authToken = await getToken()
+    if (!clientId || !authToken) return
+    if (lastBoundCid === clientId && lastBoundAuthToken === authToken) return
+    const ok = await postGetuiDeviceApi('/api/message/member/bind/device/getui', {
+      token: clientId,
+      devtype: 'phone',
+      description: getDeviceDescription(),
+    })
+    if (ok) {
+      lastBoundCid = clientId
+      lastBoundAuthToken = authToken
+    }
+  } finally {
+    if (knownCid && bindInFlightCid === knownCid) bindInFlightCid = ''
   }
 }
 
 export async function unbindGetuiDeviceOnManualLogout() {
   bindEnabled = false
+  const clientId = await getStoredGetuiCid()
   const authToken = await getToken()
   lastBoundCid = ''
   lastBoundAuthToken = ''
+  bindInFlightCid = ''
   if (!authToken) return
-  await postGetuiDeviceApi('/api/message/member/unbind/device/getui', authToken)
+  await postGetuiDeviceApi('/api/message/member/unbind/device/getui', {
+    token: clientId,
+    devtype: 'phone',
+  })
 }
 
 function handleClickPayload(payload: unknown) {

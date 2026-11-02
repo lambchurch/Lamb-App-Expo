@@ -1,4 +1,5 @@
 import { yupResolver } from '@hookform/resolvers/yup'
+import Constants from 'expo-constants'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import { Stack, useRouter } from 'expo-router'
@@ -28,6 +29,14 @@ import { useEditUserMutation } from '@/services'
 import { uploadAvatarWithXHR } from '@/services/file.service'
 import { userLogout } from '@/store'
 import { screenOptionsHasTitle, plainHeaderItems } from '@/utils'
+
+const appVersion = Constants.nativeAppVersion || Constants.expoConfig?.version || '1.0.1'
+const buildNumber = Constants.nativeBuildVersion
+const versionLabel =
+  buildNumber && !String(appVersion).includes(`(${buildNumber})`)
+    ? `版本${appVersion} (${buildNumber})`
+    : `版本${appVersion}`
+
 export default function StartScreen() {
   const router = useRouter()
   const { userInfo, isVerify, isLoading: userloading } = useUserInfo()
@@ -66,7 +75,7 @@ export default function StartScreen() {
     },
     {
       icon: bling,
-      text: '版本1.0.0',
+      text: versionLabel,
       bgColor: '#1677FF',
       onPress: () => {},
     },
@@ -175,7 +184,7 @@ export default function StartScreen() {
               source={
                 userInfo?.avatar
                   ? { uri: userInfo.avatar, width: 160, height: 160 }
-                  : require('@/assets/images/user.png')
+                  : require('@/assets/images/friends.png')
               }
               style={{ width: 80, height: 80, borderRadius: 20 }}
               contentFit="cover"

@@ -32,6 +32,7 @@ import {
   getChatKey,
   addMessage,
   updateMessage,
+  loadMessagesAround,
   loadOlderMessages,
 } from '@/store/slices/messages.slice'
 import { WSMessage, SendMessagePayload, encodeMediaExtra } from '@/types/message'
@@ -54,7 +55,9 @@ const EMPTY_MESSAGES: WSMessage[] = []
 
 export default function GroupChatScreen() {
   const router = useRouter()
-  const { id, name: groupName, avatar: groupAvatar } = useLocalSearchParams()
+  const { id, name: groupName, avatar: groupAvatar, focusId, focusAt } = useLocalSearchParams()
+  const focusMessageId = String(Array.isArray(focusId) ? focusId[0] : focusId || '')
+  const focusCreatedAt = Number(Array.isArray(focusAt) ? focusAt[0] : focusAt)
   const groupId = Number(id)
   const dispatch = useAppDispatch()
   const { userInfo } = useUserInfo()
@@ -117,6 +120,12 @@ export default function GroupChatScreen() {
   const loadingMoreRef = useRef(false)
   const didInitialScrollRef = useRef(false)
   const userDraggedRef = useRef(false)
+  const pendingFocusId = useRef('')
+  const consumedFocusId = useRef('')
+  const skipBottomScroll = useRef(false)
+  if (focusMessageId && consumedFocusId.current !== focusMessageId) {
+    pendingFocusId.current = focusMessageId
+  }
 
   const scrollListToBottom = useCallback((animated = true) => {
     const frame = requestAnimationFrame(() => {
@@ -138,6 +147,31 @@ export default function GroupChatScreen() {
   }, [chatKey])
 
   useEffect(() => {
+    if (!focusMessageId || !chatKey || !Number.isFinite(focusCreatedAt)) return
+    if (consumedFocusId.current === focusMessageId) return
+    dispatch(loadMessagesAround({ chatKey, createdAt: focusCreatedAt }))
+  }, [chatKey, dispatch, focusCreatedAt, focusMessageId])
+
+  useEffect(() => {
+    const targetId = pendingFocusId.current
+    if (!targetId) return
+    const index = messages.findIndex(message => String(message.id) === targetId)
+    if (index < 0) return
+    pendingFocusId.current = ''
+    consumedFocusId.current = targetId
+    skipBottomScroll.current = true
+    const frame = requestAnimationFrame(() => {
+      flashListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 })
+      setHighlightId(targetId)
+      if (highlightTimer.current) clearTimeout(highlightTimer.current)
+      highlightTimer.current = setTimeout(() => setHighlightId(null), 1600)
+    })
+    router.setParams({ focusId: '', focusAt: '' })
+    return () => cancelAnimationFrame(frame)
+  }, [messages, router])
+
+  useEffect(() => {
+    if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) return
     if (!lastMessageId) return
     if (!didInitialScrollRef.current) {
       flashListRef.current?.scrollToEnd({ animated: false })
@@ -149,16 +183,22 @@ export default function GroupChatScreen() {
       lastMessageIdRef.current = lastMessageId
       flashListRef.current?.scrollToEnd({ animated: true })
     }
-  }, [lastMessageId])
+  }, [focusMessageId, lastMessageId])
 
   useFocusEffect(
     useCallback(() => {
+      if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) {
+        if (skipBottomScroll.current && !focusMessageId && !pendingFocusId.current) {
+          skipBottomScroll.current = false
+        }
+        return
+      }
       const cancel = scrollListToBottom(false)
       return () => {
         cancel()
         userDraggedRef.current = false
       }
-    }, [scrollListToBottom])
+    }, [focusMessageId, scrollListToBottom])
   )
 
   const handleQuote = useCallback((message: WSMessage) => {
@@ -723,6 +763,22 @@ export default function GroupChatScreen() {
                   }
                   onQuote={handleQuote}
                   onLocateQuote={handleLocateQuote}
+                  onAvatarPress={() => {
+                    const isMine = item.source === currentUserId
+                    const memberId = String(item.source)
+                    router.push({
+                      pathname: `/friendDetail/${isMine ? currentUserId : memberId}`,
+                      params: {
+                        displayName: isMine
+                          ? userInfo?.displayName || '我'
+                          : memberNameMap.get(memberId) || '群成员',
+                        avatar: isMine ? currentUserAvatar : memberAvatarMap.get(memberId) || '',
+                        returnGroupId: String(groupId),
+                        returnGroupName: groupInfo.name,
+                        returnGroupAvatar: groupInfo.avatar,
+                      },
+                    })
+                  }}
                   highlighted={highlightId != null && String(item.id) === highlightId}
                 />
               )}

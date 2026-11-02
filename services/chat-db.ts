@@ -1,7 +1,7 @@
-import { WSMessage } from '@/types/message'
-
 import { getChatKey } from './chat-key'
 import { getChatDatabase } from './db'
+
+import { WSMessage } from '@/types/message'
 
 type ConversationRow = {
   chat_key: string
@@ -274,6 +274,93 @@ export async function updateMessageRecord(id: string, patch: Partial<WSMessage>)
   )
 }
 
+export async function listMessagesAround(
+  chatKey: string,
+  createdAt: number,
+  padding = 40
+): Promise<WSMessage[]> {
+  const db = await getChatDatabase()
+  const older = await db.getAllAsync<MessageRow>(
+    `SELECT * FROM messages
+     WHERE chat_key = ? AND created_at <= ?
+     ORDER BY created_at DESC
+     LIMIT ?`,
+    chatKey,
+    createdAt,
+    padding
+  )
+  const newer = await db.getAllAsync<MessageRow>(
+    `SELECT * FROM messages
+     WHERE chat_key = ? AND created_at > ?
+     ORDER BY created_at ASC
+     LIMIT ?`,
+    chatKey,
+    createdAt,
+    padding
+  )
+  const merged = new Map<string, MessageRow>()
+  ;[...older, ...newer].forEach(row => merged.set(row.id, row))
+  return Array.from(merged.values())
+    .map(rowToMessage)
+    .sort((a, b) => a.createdAt - b.createdAt)
+}
+
+export async function searchChatMessages(
+  chatKey: string,
+  filter: {
+    keyword?: string
+    sourceId?: number
+    ctypes?: WSMessage['ctype'][]
+    from?: number
+    to?: number
+    limit?: number
+    oldestFirst?: boolean
+  } = {}
+): Promise<WSMessage[]> {
+  const db = await getChatDatabase()
+  const where = ['chat_key = ?']
+  const args: (string | number)[] = [chatKey]
+  if (filter.sourceId) {
+    where.push('source = ?')
+    args.push(filter.sourceId)
+  }
+  if (filter.ctypes?.length) {
+    where.push(`ctype IN (${filter.ctypes.map(() => '?').join(',')})`)
+    args.push(...filter.ctypes)
+  }
+  if (filter.from != null) {
+    where.push('created_at >= ?')
+    args.push(filter.from)
+  }
+  if (filter.to != null) {
+    where.push('created_at < ?')
+    args.push(filter.to)
+  }
+  const keyword = filter.keyword?.trim().replace(/[%_]/g, '')
+  if (keyword) {
+    where.push('payload LIKE ?')
+    args.push(`%${keyword}%`)
+  }
+  const rows = await db.getAllAsync<MessageRow>(
+    `SELECT * FROM messages
+     WHERE ${where.join(' AND ')}
+     ORDER BY created_at ${filter.oldestFirst ? 'ASC' : 'DESC'}
+     LIMIT ?`,
+    ...args,
+    filter.limit ?? 300
+  )
+  return rows.map(rowToMessage)
+}
+
+export async function listChatMessageTimes(chatKey: string): Promise<number[]> {
+  const db = await getChatDatabase()
+  const rows = await db.getAllAsync<{ created_at: number }>(
+    'SELECT created_at FROM messages WHERE chat_key = ?',
+    chatKey
+  )
+  return rows.map(row => row.created_at)
+}
+
 export async function listMessages(
   chatKey: string,
   options: { limit?: number; before?: number } = {}
@@ -355,10 +442,7 @@ export async function persistChatMessage(input: PersistChatMessageInput) {
   const inserted = await insertMessage(message, chatKey)
   const isMine = input.currentUserId != null && message.source === input.currentUserId
   const bumpUnread =
-    (input.countUnread ?? true) &&
-    inserted &&
-    !isMine &&
-    input.activeChatKey !== chatKey
+    (input.countUnread ?? true) && inserted && !isMine && input.activeChatKey !== chatKey
 
   await upsertConversation({
     chatKey,

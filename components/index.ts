@@ -24,6 +24,7 @@ export { default as PhoneInputField } from './common/PhoneInputField'
 export { default as CheckBoxField } from './common/CheckBoxField'
 export { default as RouterbackButton, headerBackButtonItems } from './common/RouterbackButton'
 export { default as Paragraph } from './common/Paragraph'
+export { default as MonthCalendar } from './common/MonthCalendar'
 export * from './common/Buttons'
 
 //* LOADING

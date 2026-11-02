@@ -1,3 +1,5 @@
+const { withAppBuildGradle } = require('expo/config-plugins')
+
 const appJson = require('./app.json')
 
 function readEnv(...keys) {
@@ -51,6 +53,7 @@ module.exports = () => {
   })
 
   plugins.push(['./plugins/withGetui', { appId, appKey, appSecret, apsEnvironment, vendors }])
+  plugins.push(withAndroidVersionName)
 
   return {
     ...expo,
@@ -93,4 +96,19 @@ module.exports = () => {
       getui: { appId, appKey, appSecret },
     },
   }
+}
+
+function withAndroidVersionName(config) {
+  const version = config.version || '1.0.0'
+  const versionCode = config.android?.versionCode ?? 1
+  const versionName = `${version} (${versionCode})`
+
+  return withAppBuildGradle(config, gradleConfig => {
+    if (gradleConfig.modResults.language !== 'groovy') return gradleConfig
+    gradleConfig.modResults.contents = gradleConfig.modResults.contents.replace(
+      /versionName\s+"[^"]*"/,
+      `versionName "${versionName}"`
+    )
+    return gradleConfig
+  })
 }

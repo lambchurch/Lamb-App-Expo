@@ -153,7 +153,7 @@ export default function GroupDetail() {
         <View className="flex justify-center items-center bg-white pb-3">
           <Image
             source={require('@/assets/images/friends.png')} // 静态资源路径
-            style={{ width: 44, height: 44 }}
+            style={{ width: 45, height: 45 }}
             className="inline-block  mb-1"
           />
           <View className="flex flex-row justify-center items-center space-x-2 mt-1">
@@ -250,7 +250,7 @@ export default function GroupDetail() {
                       source={
                         memberAvatar
                           ? { uri: memberAvatar, width: 120, height: 120 }
-                          : require('@/assets/images/user.png')
+                          : require('@/assets/images/friends.png')
                       }
                       className="rounded-xl"
                     />
@@ -276,7 +276,7 @@ export default function GroupDetail() {
           <TouchableOpacity
             onPress={() => {
               router.push({
-                pathname: `/chats/groups/${groupId}`,
+                pathname: `/groupSearch/${groupId}`,
                 params: {
                   name: groupDetailData?.name || '群聊',
                   avatar: groupDetailData?.avatar || '',

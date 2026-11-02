@@ -8,6 +8,7 @@ import {
   getConversation,
   listConversations,
   listMessages,
+  listMessagesAround,
   persistChatMessage,
   previewFromMessage,
   setConversationMuted,
@@ -308,6 +309,14 @@ export const loadOlderMessages = createAsyncThunk(
   })
 )
 
+export const loadMessagesAround = createAsyncThunk(
+  'messages/loadMessagesAround',
+  async ({ chatKey, createdAt }: { chatKey: string; createdAt: number }) => ({
+    chatKey,
+    messages: await listMessagesAround(chatKey, createdAt),
+  })
+)
+
 export const openChat = createAsyncThunk(
   'messages/openChat',
   async (
@@ -584,6 +593,20 @@ const messagesSlice = createSlice({
       })
       existing.forEach(m => {
         if (m.id) merged.set(m.id, m)
+      })
+      state.conversations[chatKey] = Array.from(merged.values()).sort(
+        (a, b) => a.createdAt - b.createdAt
+      )
+    })
+    builder.addCase(loadMessagesAround.fulfilled, (state, action) => {
+      const { chatKey, messages } = action.payload
+      const existing = state.conversations[chatKey] || []
+      const merged = new Map<string, WSMessage>()
+      existing.forEach(message => {
+        if (message.id) merged.set(message.id, message)
+      })
+      messages.forEach(message => {
+        if (message.id) merged.set(message.id, message)
       })
       state.conversations[chatKey] = Array.from(merged.values()).sort(
         (a, b) => a.createdAt - b.createdAt

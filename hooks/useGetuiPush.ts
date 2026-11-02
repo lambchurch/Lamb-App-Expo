@@ -6,7 +6,6 @@ import {
   bindGetuiDevice,
   getStoredGetuiCid,
   hasGetuiPrivacyAgreed,
-  rememberGetuiCid,
   setGetuiDeviceBindEnabled,
   startGetuiAfterConsent,
   subscribeGetuiEvents,
@@ -27,10 +26,7 @@ export function useGetuiPush() {
 
     let cancelled = false
     setGetuiDeviceBindEnabled(true)
-    const unsubscribe = subscribeGetuiEvents(cid => {
-      rememberGetuiCid(cid)
-      bindGetuiDevice(cid)
-    })
+    const unsubscribe = subscribeGetuiEvents()
 
     ;(async () => {
       const agreed = await hasGetuiPrivacyAgreed()
@@ -38,10 +34,7 @@ export function useGetuiPush() {
       await startGetuiAfterConsent()
       if (cancelled) return
       const existing = await getStoredGetuiCid()
-      if (existing) {
-        await rememberGetuiCid(existing)
-        await bindGetuiDevice(existing)
-      }
+      if (existing) await bindGetuiDevice(existing)
     })()
 
     return () => {

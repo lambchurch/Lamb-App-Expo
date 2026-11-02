@@ -13,7 +13,12 @@ import {
   Platform,
   ActivityIndicator,
 } from 'react-native'
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
+import {
+  FlatList,
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler'
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -31,6 +36,13 @@ interface Props {
   message: WSMessage
   isMine: boolean
   onLongPress?: () => void
+  /** 当前会话消息，用于预览时左右滑动切换图片 */
+  allMessages?: WSMessage[]
+}
+
+type GalleryImage = {
+  id: string
+  url: string
 }
 
 type AuthHeaders = Record<string, string> | undefined
@@ -361,26 +373,172 @@ function VideoPreview({
   )
 }
 
-/** 全屏可缩放图片预览，类似微信效果 */
-function ImagePreview({
+function ZoomablePage({
   url,
   headers,
   onClose,
+  onZoomChange,
 }: {
   url: string
   headers?: Record<string, string>
   onClose: () => void
+  onZoomChange: (zoomed: boolean) => void
 }) {
-  const insets = useSafeAreaInsets()
-  const [saving, setSaving] = useState(false)
-  const [hint, setHint] = useState('')
-  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scale = useSharedValue(1)
   const savedScale = useSharedValue(1)
   const translateX = useSharedValue(0)
   const translateY = useSharedValue(0)
   const savedX = useSharedValue(0)
   const savedY = useSharedValue(0)
+
+  useEffect(() => {
+    scale.value = 1
+    savedScale.value = 1
+    translateX.value = 0
+    translateY.value = 0
+    savedX.value = 0
+    savedY.value = 0
+  }, [savedScale, savedX, savedY, scale, translateX, translateY, url])
+
+  const reportZoom = (zoomed: boolean) => {
+    onZoomChange(zoomed)
+  }
+
+  const singleTap = Gesture.Tap()
+    .numberOfTaps(1)
+    .maxDistance(12)
+    .onEnd(() => {
+      runOnJS(onClose)()
+    })
+
+  const doubleTap = Gesture.Tap()
+    .numberOfTaps(2)
+    .onStart(e => {
+      if (savedScale.value > 1) {
+        scale.value = withTiming(1)
+        savedScale.value = 1
+        translateX.value = withTiming(0)
+        translateY.value = withTiming(0)
+        savedX.value = 0
+        savedY.value = 0
+        runOnJS(reportZoom)(false)
+      } else {
+        const newScale = 2
+        scale.value = withTiming(newScale)
+        savedScale.value = newScale
+        const dx = (SCREEN.width / 2 - e.x) * (newScale - 1)
+        const dy = (SCREEN.height / 2 - e.y) * (newScale - 1)
+        translateX.value = withTiming(dx)
+        translateY.value = withTiming(dy)
+        savedX.value = dx
+        savedY.value = dy
+        runOnJS(reportZoom)(true)
+      }
+    })
+
+  const pinch = Gesture.Pinch()
+    .onStart(() => {
+      savedScale.value = scale.value
+    })
+    .onUpdate(e => {
+      scale.value = savedScale.value * e.scale
+    })
+    .onEnd(() => {
+      if (scale.value < 1) {
+        scale.value = withTiming(1)
+        translateX.value = withTiming(0)
+        translateY.value = withTiming(0)
+        savedX.value = 0
+        savedY.value = 0
+        savedScale.value = 1
+        runOnJS(reportZoom)(false)
+        return
+      }
+      savedScale.value = scale.value
+      runOnJS(reportZoom)(scale.value > 1)
+    })
+
+  const pan = Gesture.Pan()
+    .manualActivation(true)
+    .onTouchesMove((_event, state) => {
+      if (scale.value > 1) state.activate()
+      else state.fail()
+    })
+    .onStart(() => {
+      savedX.value = translateX.value
+      savedY.value = translateY.value
+    })
+    .onUpdate(e => {
+      translateX.value = savedX.value + e.translationX
+      translateY.value = savedY.value + e.translationY
+    })
+
+  const dismiss = Gesture.Pan()
+    .activeOffsetY([-16, 16])
+    .failOffsetX([-20, 20])
+    .onUpdate(e => {
+      if (scale.value > 1) return
+      translateY.value = e.translationY
+    })
+    .onEnd(e => {
+      if (scale.value > 1) return
+      if (Math.abs(e.translationY) > 120) {
+        runOnJS(onClose)()
+        return
+      }
+      translateY.value = withTiming(0)
+    })
+
+  const composedGesture = Gesture.Simultaneous(
+    pinch,
+    pan,
+    dismiss,
+    Gesture.Exclusive(doubleTap, singleTap)
+  )
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: translateX.value },
+      { translateY: translateY.value },
+      { scale: scale.value },
+    ] as const,
+  }))
+
+  return (
+    <View style={{ width: SCREEN.width, height: SCREEN.height }}>
+      <GestureDetector gesture={composedGesture}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.center, animatedStyle]}>
+          <Image
+            source={{ uri: url, headers }}
+            style={{ width: SCREEN.width, height: SCREEN.height }}
+            contentFit="contain"
+          />
+        </Animated.View>
+      </GestureDetector>
+    </View>
+  )
+}
+
+/** 全屏图片预览。左右滑动切换同一段聊天里的上一张、下一张图片。 */
+function ImagePreview({
+  images,
+  initialIndex,
+  headers,
+  onClose,
+}: {
+  images: GalleryImage[]
+  initialIndex: number
+  headers?: Record<string, string>
+  onClose: () => void
+}) {
+  const insets = useSafeAreaInsets()
+  const [index, setIndex] = useState(initialIndex)
+  const [zoomed, setZoomed] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [hint, setHint] = useState('')
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const current = images[index] || images[initialIndex]
+  const imageHeaders = current && isLocalUri(current.url) ? undefined : headers
 
   const showHint = useCallback((text: string) => {
     if (hintTimer.current) clearTimeout(hintTimer.current)
@@ -395,7 +553,7 @@ function ImagePreview({
   }, [])
 
   const saveToAlbum = useCallback(async () => {
-    if (saving) return
+    if (saving || !current?.url) return
     setSaving(true)
     try {
       const permission = await requestPermissionsAsync(true)
@@ -403,7 +561,7 @@ function ImagePreview({
         showHint('请允许保存图片到相册')
         return
       }
-      const localUri = await ensureLocalImageFile(url, headers)
+      const localUri = await ensureLocalImageFile(current.url, imageHeaders)
       await Asset.create(localUri)
       showHint('已保存')
     } catch (err: any) {
@@ -411,119 +569,42 @@ function ImagePreview({
     } finally {
       setSaving(false)
     }
-  }, [headers, saving, showHint, url])
-
-  const singleTap = Gesture.Tap()
-    .numberOfTaps(1)
-    .onEnd(() => {
-      runOnJS(onClose)()
-    })
-
-  // 双击缩放
-  const doubleTap = Gesture.Tap()
-    .numberOfTaps(2)
-    .onStart(e => {
-      if (savedScale.value > 1) {
-        // 已放大 → 双击复位
-        scale.value = withTiming(1)
-        savedScale.value = 1
-        translateX.value = withTiming(0)
-        translateY.value = withTiming(0)
-        savedX.value = 0
-        savedY.value = 0
-      } else {
-        // 未放大 → 双击放大 2 倍，以点击位置为中心
-        const newScale = 2
-        scale.value = withTiming(newScale)
-        savedScale.value = newScale
-        const dx = (SCREEN.width / 2 - e.x) * (newScale - 1)
-        const dy = (SCREEN.height / 2 - e.y) * (newScale - 1)
-        translateX.value = withTiming(dx)
-        translateY.value = withTiming(dy)
-        savedX.value = dx
-        savedY.value = dy
-      }
-    })
-
-  // 捏合缩放
-  const pinch = Gesture.Pinch()
-    .onStart(() => {
-      savedScale.value = scale.value
-    })
-    .onUpdate(e => {
-      scale.value = savedScale.value * e.scale
-    })
-    .onEnd(() => {
-      // 缩放小于 1 时弹回原始大小
-      if (scale.value < 1) {
-        scale.value = withTiming(1)
-        translateX.value = withTiming(0)
-        translateY.value = withTiming(0)
-        savedX.value = 0
-        savedY.value = 0
-      }
-      savedScale.value = scale.value
-    })
-
-  // 拖动平移（缩放后才能拖动；未缩放时下滑关闭）
-  const pan = Gesture.Pan()
-    .minPointers(1)
-    .maxPointers(2)
-    .onStart(() => {
-      savedX.value = translateX.value
-      savedY.value = translateY.value
-    })
-    .onUpdate(e => {
-      if (scale.value > 1) {
-        translateX.value = savedX.value + e.translationX
-        translateY.value = savedY.value + e.translationY
-      } else {
-        // 未缩放：只允许纵向拖动，下滑关闭
-        translateY.value = e.translationY
-      }
-    })
-    .onEnd(e => {
-      if (scale.value <= 1) {
-        // 下滑超过 100px 触发关闭
-        if (Math.abs(e.translationY) > 100) {
-          runOnJS(onClose)()
-        } else {
-          translateX.value = withTiming(0)
-          translateY.value = withTiming(0)
-        }
-      }
-      savedX.value = translateX.value
-      savedY.value = translateY.value
-    })
-
-  const composedGesture = Gesture.Race(
-    Gesture.Exclusive(doubleTap, singleTap),
-    Gesture.Simultaneous(pinch, pan)
-  )
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: translateX.value },
-      { translateY: translateY.value },
-      { scale: scale.value },
-    ] as any,
-  }))
+  }, [current?.url, imageHeaders, saving, showHint])
 
   return (
     <Modal visible animationType="fade" transparent statusBarTranslucent onRequestClose={onClose}>
-      <View style={StyleSheet.absoluteFill}>
-        <GestureHandlerRootView style={StyleSheet.absoluteFill}>
-          <View style={[StyleSheet.absoluteFill, styles.modalBg]} />
-          <GestureDetector gesture={composedGesture}>
-            <Animated.View style={[StyleSheet.absoluteFill, styles.center, animatedStyle]}>
-              <Image
-                source={{ uri: url, headers }}
-                style={{ width: SCREEN.width, height: SCREEN.height }}
-                contentFit="contain"
-              />
-            </Animated.View>
-          </GestureDetector>
-        </GestureHandlerRootView>
+      <GestureHandlerRootView style={[StyleSheet.absoluteFill, styles.modalBg]}>
+        <FlatList
+          data={images}
+          horizontal
+          pagingEnabled
+          bounces={images.length > 1}
+          scrollEnabled={!zoomed}
+          initialScrollIndex={initialIndex}
+          showsHorizontalScrollIndicator={false}
+          keyExtractor={item => item.id}
+          getItemLayout={(_data, itemIndex) => ({
+            length: SCREEN.width,
+            offset: SCREEN.width * itemIndex,
+            index: itemIndex,
+          })}
+          onMomentumScrollEnd={event => {
+            const next = Math.round(event.nativeEvent.contentOffset.x / SCREEN.width)
+            setIndex(Math.min(images.length - 1, Math.max(0, next)))
+            setZoomed(false)
+          }}
+          renderItem={({ item }) => (
+            <ZoomablePage
+              url={item.url}
+              headers={isLocalUri(item.url) ? undefined : headers}
+              onClose={onClose}
+              onZoomChange={setZoomed}
+            />
+          )}
+          windowSize={3}
+          initialNumToRender={1}
+          maxToRenderPerBatch={2}
+        />
         {hint ? (
           <View style={styles.saveHint} pointerEvents="none">
             <Text style={styles.saveHintText}>{hint}</Text>
@@ -542,12 +623,12 @@ function ImagePreview({
             <Icons.Ionicons name="download-outline" size={28} color="#fff" />
           )}
         </TouchableOpacity>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   )
 }
 
-export default function MediaMessage({ message, onLongPress }: Props) {
+export default function MediaMessage({ message, onLongPress, allMessages }: Props) {
   const token = useAppSelector((state: any) => state.user.token)
   const headers = useMemo<AuthHeaders>(
     () => (token ? { 'X-Token': String(token) } : undefined),
@@ -557,6 +638,23 @@ export default function MediaMessage({ message, onLongPress }: Props) {
   const isVideo = media ? isVideoMedia(media) : false
   const uploading = message.uploadStatus === 'uploading'
   const [visible, setVisible] = useState(false)
+  const gallery = useMemo(() => {
+    const source = allMessages?.length ? allMessages : [message]
+    return source
+      .filter(
+        item =>
+          item.ctype === 'media' &&
+          item.media &&
+          !isVideoMedia(item.media) &&
+          item.uploadStatus !== 'uploading' &&
+          item.uploadStatus !== 'failed'
+      )
+      .map(item => ({
+        id: String(item.id),
+        url: firstMediaUrl(item.media as MediaContent, true),
+      }))
+      .filter(item => item.url)
+  }, [allMessages, message])
   if (!media) return null
 
   const { width, height } = mediaThumbSize(message, isVideo)
@@ -565,6 +663,14 @@ export default function MediaMessage({ message, onLongPress }: Props) {
   const coverUri = !isVideo || isImageUrl(thumbUrl) ? thumbUrl || null : null
   const failed = message.uploadStatus === 'failed'
   const imageHeaders = isLocalUri(coverUri) ? undefined : headers
+  const previewImages =
+    gallery.some(item => item.id === String(message.id)) || !playUrl
+      ? gallery
+      : [...gallery, { id: String(message.id || playUrl), url: playUrl }]
+  const initialIndex = Math.max(
+    0,
+    previewImages.findIndex(item => item.id === String(message.id))
+  )
 
   return (
     <>
@@ -605,7 +711,12 @@ export default function MediaMessage({ message, onLongPress }: Props) {
       </TouchableOpacity>
 
       {!isVideo && visible && (
-        <ImagePreview url={playUrl} headers={imageHeaders} onClose={() => setVisible(false)} />
+        <ImagePreview
+          images={previewImages}
+          initialIndex={initialIndex}
+          headers={imageHeaders}
+          onClose={() => setVisible(false)}
+        />
       )}
       {isVideo && visible && (
         <VideoPreview

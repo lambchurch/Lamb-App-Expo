@@ -15,7 +15,9 @@ import { usePostNewFriendsRequestMutation } from '@/services'
 import { screenOptionsHasTitleBack } from '@/utils'
 export default function addFriendDetail() {
   const router = useRouter()
-  const { id, displayName, avatar } = useLocalSearchParams()
+  const { id, displayName, avatar, returnGroupId, returnGroupName, returnGroupAvatar } =
+    useLocalSearchParams()
+  const groupReturnId = String(Array.isArray(returnGroupId) ? returnGroupId[0] : returnGroupId || '')
   const [remark, setRemark] = useState('')
   console.log('id', id, 'displayName', displayName, avatar)
   const [postNewfriends, { data, isSuccess, isError, isLoading, error }] =
@@ -34,6 +36,16 @@ export default function addFriendDetail() {
   }
   const onSuccess = () => {
     if (data.code == 20000) {
+      if (groupReturnId) {
+        router.dismissTo({
+          pathname: `/chats/groups/${groupReturnId}`,
+          params: {
+            name: Array.isArray(returnGroupName) ? returnGroupName[0] : returnGroupName,
+            avatar: Array.isArray(returnGroupAvatar) ? returnGroupAvatar[0] : returnGroupAvatar,
+          },
+        })
+        return
+      }
       router.replace('/friends')
     }
   }

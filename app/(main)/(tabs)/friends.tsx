@@ -206,7 +206,7 @@ export default function FriendsScreen() {
             <View className="flex-row items-center">
               <Image
                 className="rounded-lg"
-                style={{ width: 36, height: 36 }}
+                style={{ width: 45, height: 45 }}
                 source={require('@/assets/images/friends.png')}
               />
               <Text className="ml-4">新的朋友</Text>
@@ -249,7 +249,7 @@ export default function FriendsScreen() {
                 >
                   <Image
                     className="rounded-lg my-2"
-                    style={{ width: 36, height: 36 }}
+                    style={{ width: 45, height: 45 }}
                     contentFit="cover"
                     cachePolicy="memory-disk"
                     recyclingKey={item.data.contactee.avatar || `friend-${item.data.contactee.id}`}
@@ -278,7 +278,7 @@ export default function FriendsScreen() {
                 >
                   <Image
                     className="rounded-lg my-2"
-                    style={{ width: 36, height: 36 }}
+                    style={{ width: 45, height: 45 }}
                     contentFit="cover"
                     cachePolicy="memory-disk"
                     recyclingKey={item.data.avatar || `group-${item.data.id}`}

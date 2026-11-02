@@ -690,6 +690,18 @@ export default function ChatScreen() {
                   }
                   onQuote={handleQuote}
                   onLocateQuote={handleLocateQuote}
+                  onAvatarPress={() => {
+                    const isMine = item.source === currentUserId
+                    router.push({
+                      pathname: `/friendDetail/${isMine ? currentUserId : friendId}`,
+                      params: {
+                        displayName: isMine
+                          ? userInfo?.displayName || '我'
+                          : friendInfo.displayName,
+                        avatar: isMine ? currentUserAvatar : friendInfo.avatar,
+                      },
+                    })
+                  }}
                   highlighted={highlightId != null && String(item.id) === highlightId}
                 />
               )}

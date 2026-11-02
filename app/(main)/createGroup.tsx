@@ -354,7 +354,7 @@ export default function CreateGroupScreen() {
                   <CheckCircle checked={checked} disabled={inGroup} />
                   <Image
                     className="rounded-lg ml-3 my-2"
-                    style={{ width: 40, height: 40 }}
+                    style={{ width: 45, height: 45 }}
                     contentFit="cover"
                     cachePolicy="memory-disk"
                     recyclingKey={user.avatar || `invite-${user.id}`}

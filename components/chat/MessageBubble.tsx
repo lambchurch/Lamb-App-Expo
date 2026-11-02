@@ -28,11 +28,11 @@ interface Props {
   getSenderName?: (userId: number) => string
   onQuote?: (message: WSMessage) => void
   onLocateQuote?: (quoteId: string) => void
+  onAvatarPress?: () => void
   highlighted?: boolean
 }
 
-const DEFAULT_OTHER = require('@/assets/images/friends.png')
-const DEFAULT_MINE = require('@/assets/images/user.png')
+const DEFAULT_AVATAR = require('@/assets/images/friends.png')
 
 export default function MessageBubble({
   message,
@@ -45,6 +45,7 @@ export default function MessageBubble({
   getSenderName,
   onQuote,
   onLocateQuote,
+  onAvatarPress,
   highlighted,
 }: Props) {
   const isMine = message.source === currentUserId
@@ -142,7 +143,14 @@ export default function MessageBubble({
       case 'voice':
         return <VoiceMessage message={message} isMine={isMine} onLongPress={openMenu} />
       case 'media':
-        return <MediaMessage message={message} isMine={isMine} onLongPress={openMenu} />
+        return (
+          <MediaMessage
+            message={message}
+            isMine={isMine}
+            onLongPress={openMenu}
+            allMessages={allMessages}
+          />
+        )
       case 'file':
         return <FileMessage message={message} isMine={isMine} onLongPress={openMenu} />
       case 'link':
@@ -184,20 +192,16 @@ export default function MessageBubble({
         highlighted ? 'bg-[#D9F0FF]' : ''
       }`}
     >
-      <Image
-        source={
-          avatarUri
-            ? { uri: avatarUri, width: 80, height: 80 }
-            : isMine
-              ? DEFAULT_MINE
-              : DEFAULT_OTHER
-        }
-        placeholder={isMine ? DEFAULT_MINE : DEFAULT_OTHER}
-        style={{ width: 40, height: 40, borderRadius: 8 }}
-        contentFit="cover"
-        cachePolicy="memory-disk"
-        recyclingKey={avatarUri || `${message.source}`}
-      />
+      <Pressable onPress={onAvatarPress} disabled={!onAvatarPress}>
+        <Image
+          source={avatarUri ? { uri: avatarUri, width: 80, height: 80 } : DEFAULT_AVATAR}
+          placeholder={DEFAULT_AVATAR}
+          style={{ width: 45, height: 45, borderRadius: 8 }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={avatarUri || `${message.source}`}
+        />
+      </Pressable>
 
       <View className={`max-w-[70%] mx-3 ${isMine ? 'items-end' : 'items-start'}`}>
         {!isMine && senderName ? (
