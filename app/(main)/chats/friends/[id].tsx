@@ -98,6 +98,7 @@ export default function ChatScreen() {
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
   const [quotedMessage, setQuotedMessage] = useState<WSMessage | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
+  const [textSelecting, setTextSelecting] = useState(false)
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flashListRef = useRef<FlashList<any>>(null)
   const inputRef = useRef<TextInput>(null)
@@ -709,11 +710,12 @@ export default function ChatScreen() {
             : undefined
         }
       >
-        <MessageActionMenuProvider>
+        <MessageActionMenuProvider onTextSelectingChange={setTextSelecting}>
           <View className="flex-1">
             <FlashList
               ref={flashListRef}
               data={messages}
+              scrollEnabled={!textSelecting}
               style={{ flex: 1 }}
               extraData={`${messages
                 .map(

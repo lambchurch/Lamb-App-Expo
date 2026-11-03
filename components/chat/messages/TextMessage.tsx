@@ -47,7 +47,8 @@ export default function TextMessage({ message, isMine, selecting, onSelectionCha
           scrollEnabled={false}
           showSoftInputOnFocus={false}
           selectTextOnFocus
-          contextMenuHidden
+          // 安卓隐藏菜单会取消选区，长按就拖不出范围。
+          contextMenuHidden={Platform.OS === 'ios'}
           underlineColorAndroid="transparent"
           textAlignVertical="top"
           {...(forcedSelection ? { selection: forcedSelection } : {})}

@@ -27,11 +27,13 @@ type MenuConfig = {
 type MenuContextValue = {
   open: (config: MenuConfig) => void
   close: () => void
+  setTextSelecting: (selecting: boolean) => void
 }
 
 const MenuContext = createContext<MenuContextValue>({
   open: () => {},
   close: () => {},
+  setTextSelecting: () => {},
 })
 
 export function useMessageActionMenu() {
@@ -43,8 +45,21 @@ const ITEM_W = 88
 const MENU_H = 78
 const HOLE_PAD = 28
 
-export function MessageActionMenuProvider({ children }: { children: ReactNode }) {
+export function MessageActionMenuProvider({
+  children,
+  onTextSelectingChange,
+}: {
+  children: ReactNode
+  onTextSelectingChange?: (selecting: boolean) => void
+}) {
   const [config, setConfig] = useState<MenuConfig | null>(null)
+  const onTextSelectingChangeRef = useRef(onTextSelectingChange)
+  onTextSelectingChangeRef.current = onTextSelectingChange
+  const selectingCount = useRef(0)
+  const setTextSelecting = useCallback((selecting: boolean) => {
+    selectingCount.current = Math.max(0, selectingCount.current + (selecting ? 1 : -1))
+    onTextSelectingChangeRef.current?.(selectingCount.current > 0)
+  }, [])
 
   const open = useCallback((next: MenuConfig) => {
     setConfig(prev => {
@@ -61,7 +76,7 @@ export function MessageActionMenuProvider({ children }: { children: ReactNode })
   }, [])
 
   return (
-    <MenuContext.Provider value={{ open, close }}>
+    <MenuContext.Provider value={{ open, close, setTextSelecting }}>
       <View style={styles.host}>
         {children}
         {config ? <MenuOverlay config={config} onRequestClose={close} /> : null}

@@ -1,7 +1,7 @@
 import dayjs from 'dayjs'
 import * as Clipboard from 'expo-clipboard'
 import { Image } from 'expo-image'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, Pressable } from 'react-native'
 import Toast from 'react-native-toast-message'
 
@@ -55,8 +55,14 @@ export default function MessageBubble({
   const bubbleRef = useRef<View>(null)
   const quoteRef = useRef<View>(null)
   const selectedTextRef = useRef(message.text?.content ?? '')
-  const { open, close } = useMessageActionMenu()
+  const { open, close, setTextSelecting } = useMessageActionMenu()
   const [selecting, setSelecting] = useState(false)
+  useEffect(() => {
+    if (!selecting) return
+    setTextSelecting(true)
+    return () => setTextSelecting(false)
+  }, [selecting, setTextSelecting])
+
   const token = useAppSelector((state: any) => state.user.token)
   const copyableImage = isCopyableChatImage(message)
 

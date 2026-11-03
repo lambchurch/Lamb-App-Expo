@@ -90,6 +90,7 @@ export default function GroupChatScreen() {
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
   const [quotedMessage, setQuotedMessage] = useState<WSMessage | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
+  const [textSelecting, setTextSelecting] = useState(false)
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flashListRef = useRef<FlashList<any>>(null)
   const inputRef = useRef<TextInput>(null)
@@ -794,7 +795,7 @@ export default function GroupChatScreen() {
         className="flex-1 bg-white"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
-        <MessageActionMenuProvider>
+        <MessageActionMenuProvider onTextSelectingChange={setTextSelecting}>
           <View
             className="flex-1"
             style={
@@ -806,6 +807,7 @@ export default function GroupChatScreen() {
             <FlashList
               ref={flashListRef}
               data={messages}
+              scrollEnabled={!textSelecting}
               extraData={`${messages.map(m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}:${m.extra ?? ''}`).join('|')}|${memberNameMap.size}|${memberAvatarMap.size}|${highlightId ?? ''}`}
               keyExtractor={item => item.id}
               renderItem={({ item }) => (
