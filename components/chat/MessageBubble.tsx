@@ -12,7 +12,9 @@ import MediaMessage from './messages/MediaMessage'
 import TextMessage from './messages/TextMessage'
 import VoiceMessage from './messages/VoiceMessage'
 
+import { useAppSelector } from '@/hooks/useRedux'
 import { WSMessage, getMessagePreview } from '@/types/message'
+import { chatImageUrl, copyChatImageToClipboard, isCopyableChatImage } from '@/utils/clipboardImage'
 
 interface Props {
   message: WSMessage
@@ -55,6 +57,8 @@ export default function MessageBubble({
   const selectedTextRef = useRef(message.text?.content ?? '')
   const { open, close } = useMessageActionMenu()
   const [selecting, setSelecting] = useState(false)
+  const token = useAppSelector((state: any) => state.user.token)
+  const copyableImage = isCopyableChatImage(message)
 
   const quotedMessage = useMemo(() => {
     if (!message.quoteId || !allMessages) return null
@@ -69,9 +73,20 @@ export default function MessageBubble({
   const timeText = dayjs(message.createdAt * 1000).format('MM-DD HH:mm')
 
   const handleCopy = useCallback(async () => {
-    const text = selectedTextRef.current || message.text?.content || ''
     close()
     setSelecting(false)
+    if (copyableImage) {
+      const url = chatImageUrl(message)
+      if (!url) return
+      try {
+        await copyChatImageToClipboard(url, token ? { 'X-Token': String(token) } : undefined)
+        Toast.show({ type: 'success', text2: '已复制' })
+      } catch {
+        Toast.show({ type: 'error', text2: '复制失败' })
+      }
+      return
+    }
+    const text = selectedTextRef.current || message.text?.content || ''
     if (!text) return
     try {
       await Clipboard.setStringAsync(text)
@@ -79,7 +94,7 @@ export default function MessageBubble({
     } catch {
       Toast.show({ type: 'error', text2: '复制失败' })
     }
-  }, [close, message.text?.content])
+  }, [close, copyableImage, message, token])
 
   const handleQuote = useCallback(() => {
     close()
@@ -120,7 +135,7 @@ export default function MessageBubble({
       if (isText) setSelecting(true)
       open({
         anchor: { x, y, width, height },
-        showCopy: isText,
+        showCopy: isText || copyableImage,
         showQuote: true,
         onCopy: handleCopy,
         onQuote: handleQuote,

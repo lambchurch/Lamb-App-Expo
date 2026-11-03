@@ -5,9 +5,10 @@ import { useState, useMemo } from 'react'
 import { View, Text, Pressable, TextInput, TouchableOpacity } from 'react-native'
 
 import { EmptySearchList, Icons } from '@/components'
-import { useDebounce } from '@/hooks'
+import { useDebounce, useUserInfo } from '@/hooks'
 import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
 import { screenOptionsHasTitleBack } from '@/utils'
+import { friendParty } from '@/utils/friendParty'
 
 type SearchRow =
   { type: 'header'; title: string } | { type: 'friend'; data: any } | { type: 'group'; data: any }
@@ -15,6 +16,8 @@ type SearchRow =
 export default function SerachScreen() {
   const [search, setSearch] = useState('')
   const router = useRouter()
+  const { userInfo } = useUserInfo()
+  const selfId = userInfo?.userId
   const debouncedSearch = useDebounce(search, 1200)
   const skip = !debouncedSearch || search !== debouncedSearch
   const { data: friendData } = useGetFriendsListQuery(undefined, { skip })
@@ -27,11 +30,9 @@ export default function SerachScreen() {
 
     const friends = Array.isArray(friendData?.data)
       ? friendData.data.filter(friend => {
-          const name = (
-            friend.contactee?.displayName ||
-            friend.contactee?.nickname ||
-            ''
-          ).toLowerCase()
+          const person = friendParty(friend, selfId)
+          if (selfId != null && Number(person?.id) === Number(selfId)) return false
+          const name = (person?.displayName || person?.nickname || '').toLowerCase()
           return name.includes(keyword)
         })
       : []
@@ -49,7 +50,7 @@ export default function SerachScreen() {
       groups.forEach(group => rows.push({ type: 'group', data: group }))
     }
     return rows
-  }, [friendData, groupData, debouncedSearch])
+  }, [friendData, groupData, debouncedSearch, selfId])
 
   const handleChange = value => {
     setSearch(value)
@@ -110,7 +111,10 @@ export default function SerachScreen() {
             getItemType={item => item.type}
             keyExtractor={(item, index) => {
               if (item.type === 'header') return `header-${item.title}`
-              if (item.type === 'friend') return `friend-${item.data?.contactee?.id ?? index}`
+              if (item.type === 'friend') {
+                const person = friendParty(item.data, selfId)
+                return `friend-${person?.id ?? index}`
+              }
               return `group-${item.data?.id ?? index}`
             }}
             ListEmptyComponent={debouncedSearch ? <EmptySearchList /> : null}
@@ -123,27 +127,27 @@ export default function SerachScreen() {
                 )
               }
               if (item.type === 'friend') {
-                const contactee = item.data.contactee
+                const person = friendParty(item.data, selfId)
                 return (
                   <TouchableOpacity
                     className="flex flex-row px-4 items-center bg-white"
-                    onPress={() => goToFriendDetail(contactee)}
+                    onPress={() => goToFriendDetail(person)}
                   >
                     <Image
                       className="rounded-lg my-2"
                       style={{ width: 36, height: 36 }}
                       contentFit="cover"
                       cachePolicy="memory-disk"
-                      recyclingKey={contactee.avatar || `search-friend-${contactee.id}`}
+                      recyclingKey={person.avatar || `search-friend-${person.id}`}
                       source={
-                        contactee.avatar
-                          ? { uri: contactee.avatar, width: 72, height: 72 }
+                        person.avatar
+                          ? { uri: person.avatar, width: 72, height: 72 }
                           : require('@/assets/images/friends.png')
                       }
                     />
                     <View className="flex-1 h-12 flex-row items-center ml-4 border-b border-[#000]/5">
                       <Text className="text-base">
-                        {contactee.displayName || contactee.nickname || '未知好友'}
+                        {person.displayName || person.nickname || '未知好友'}
                       </Text>
                     </View>
                   </TouchableOpacity>

@@ -1,3 +1,5 @@
+import * as Clipboard from 'expo-clipboard'
+import { useFocusEffect } from 'expo-router'
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition'
 import { forwardRef, useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -5,8 +7,12 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Modal,
+  NativeEventEmitter,
+  NativeModules,
   Platform,
+  Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -17,6 +23,11 @@ import Toast from 'react-native-toast-message'
 
 import Icons from '@/components/common/Icons'
 import { emojis } from '@/components/emojis'
+import {
+  ClipboardDraftImage,
+  clipboardDraftFromPayload,
+  readClipboardImageNow,
+} from '@/utils/clipboardImage'
 
 const LINE_HEIGHT = 22
 const TWO_LINE_HEIGHT = LINE_HEIGHT * 2
@@ -24,6 +35,17 @@ const INPUT_PAD_Y = Platform.OS === 'android' ? 0 : 4
 const MIN_BOX_HEIGHT = LINE_HEIGHT + (Platform.OS === 'android' ? 10 : INPUT_PAD_Y * 2)
 const MAX_BOX_HEIGHT = TWO_LINE_HEIGHT + (Platform.OS === 'android' ? 4 : INPUT_PAD_Y * 2)
 const INPUT_PAD_X = 12
+
+function previewBox(width: number, height: number) {
+  const maxW = 240
+  const maxH = 160
+  if (!width || !height) return { width: 200, height: 140 }
+  const ratio = Math.min(maxW / width, maxH / height, 1)
+  return {
+    width: Math.max(72, Math.round(width * ratio)),
+    height: Math.max(72, Math.round(height * ratio)),
+  }
+}
 
 interface Props {
   value: string
@@ -35,6 +57,7 @@ interface Props {
   onMorePress: () => void
   onFocus?: () => void
   onBlur?: () => void
+  onSendPastedImage?: (image: ClipboardDraftImage) => void
 }
 
 const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
@@ -48,6 +71,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
     onMorePress,
     onFocus,
     onBlur,
+    onSendPastedImage,
   },
   ref
 ) {
@@ -58,6 +82,9 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
   const [innerWidth, setInnerWidth] = useState(0)
   const [measuredHeight, setMeasuredHeight] = useState(LINE_HEIGHT)
   const overlayInputRef = useRef<TextInput>(null)
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [pasteMenu, setPasteMenu] = useState(false)
+  const [confirmImage, setConfirmImage] = useState<ClipboardDraftImage | null>(null)
   const valueRef = useRef(value)
   const baseTextRef = useRef(value)
   const onChangeTextRef = useRef(onChangeText)
@@ -71,6 +98,65 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
     MAX_BOX_HEIGHT,
     Math.max(MIN_BOX_HEIGHT, contentLines + INPUT_PAD_Y * 2)
   )
+
+  const clearLongPress = () => {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current)
+      longPressTimer.current = null
+    }
+  }
+
+  const systemPasteMenu = !!NativeModules.ChatImagePasteMenu
+
+  const beginLongPress = () => {
+    if (systemPasteMenu) return
+    clearLongPress()
+    longPressTimer.current = setTimeout(async () => {
+      try {
+        const hasImage = await Clipboard.hasImageAsync()
+        if (hasImage) setPasteMenu(true)
+      } catch {
+        setPasteMenu(false)
+      }
+    }, 450)
+  }
+
+  const pasteImage = async (
+    payload?: { data?: string; width?: number; height?: number } | null
+  ) => {
+    setPasteMenu(false)
+    const image = payload ? await clipboardDraftFromPayload(payload) : await readClipboardImageNow()
+    if (!image) {
+      Toast.show({ type: 'error', text2: '剪贴板里没有图片' })
+      return
+    }
+    setConfirmImage(image)
+  }
+  const pasteImageRef = useRef(pasteImage)
+  pasteImageRef.current = pasteImage
+
+  useFocusEffect(
+    useCallback(() => {
+      const native = NativeModules.ChatImagePasteMenu
+      if (!native) return undefined
+      if (typeof native.attach === 'function') native.attach()
+      const emitter = new NativeEventEmitter(native)
+      const subscription = emitter.addListener(
+        'chatImagePaste',
+        (payload?: { data?: string; width?: number; height?: number } | null) => {
+          pasteImageRef.current(payload ?? {})
+        }
+      )
+      return () => subscription.remove()
+    }, [])
+  )
+
+  const sendConfirmedImage = () => {
+    if (!confirmImage) return
+    const image = confirmImage
+    setConfirmImage(null)
+    onSendPastedImage?.(image)
+  }
 
   const stopListening = useCallback(() => {
     const wasListening = listeningRef.current
@@ -161,11 +247,25 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
   }
 
   useEffect(() => {
-    return () => stopListening()
+    return () => {
+      stopListening()
+      clearLongPress()
+    }
   }, [stopListening])
 
+  const preview = confirmImage
+    ? previewBox(confirmImage.width, confirmImage.height)
+    : { width: 200, height: 140 }
+
   return (
-    <>
+    <View>
+      {pasteMenu ? (
+        <View style={styles.pasteMenuWrap}>
+          <TouchableOpacity style={styles.pasteMenu} onPress={pasteImage} activeOpacity={0.8}>
+            <Text style={styles.pasteMenuText}>粘贴</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
       <View className="flex-row items-end bg-[#f5f5f5] rounded-xl">
         <View className="items-center justify-end">
           {showExpand && showKeyboard ? (
@@ -209,6 +309,8 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
 
             <TextInput
               ref={ref}
+              nativeID="chat-composer"
+              testID="chat-composer"
               placeholder="发消息..."
               placeholderTextColor="#9CA3AF"
               value={value}
@@ -226,8 +328,16 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
                   setInnerWidth(prev => (prev === next ? prev : next))
                 }
               }}
-              onFocus={onFocus}
-              onBlur={onBlur}
+              onPressIn={beginLongPress}
+              onPressOut={clearLongPress}
+              onFocus={() => {
+                setPasteMenu(false)
+                onFocus?.()
+              }}
+              onBlur={() => {
+                setPasteMenu(false)
+                onBlur?.()
+              }}
               style={{
                 width: '100%',
                 height: visibleHeight,
@@ -287,6 +397,8 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
 
           <TextInput
             ref={overlayInputRef}
+            nativeID="chat-composer"
+            testID="chat-composer"
             value={value}
             onChangeText={onChangeText}
             multiline
@@ -295,7 +407,10 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
             textAlignVertical="top"
             placeholder="发消息..."
             placeholderTextColor="#9CA3AF"
+            onPressIn={beginLongPress}
+            onPressOut={clearLongPress}
             onFocus={() => {
+              setPasteMenu(false)
               setShowOverlayEmoji(false)
               stopListening()
             }}
@@ -370,8 +485,122 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
           ) : null}
         </KeyboardAvoidingView>
       </Modal>
-    </>
+
+      <Modal
+        visible={confirmImage != null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfirmImage(null)}
+      >
+        <Pressable style={styles.mask} onPress={() => setConfirmImage(null)}>
+          <Pressable style={styles.sheet} onPress={() => {}}>
+            <Text style={styles.sheetTitle}>发送到当前聊天</Text>
+            {confirmImage ? (
+              <Image
+                source={{ uri: confirmImage.uri }}
+                style={[styles.preview, preview]}
+                resizeMode="contain"
+              />
+            ) : null}
+            <View style={styles.sheetActions}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setConfirmImage(null)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.cancelText}>取消</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.sendBtn}
+                onPress={sendConfirmedImage}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.sendText}>发送</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
   )
+})
+
+const styles = StyleSheet.create({
+  pasteMenuWrap: {
+    position: 'absolute',
+    left: 52,
+    top: -46,
+    zIndex: 20,
+  },
+  pasteMenu: {
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  pasteMenuText: {
+    fontSize: 16,
+    color: '#111',
+  },
+  mask: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 28,
+  },
+  sheetTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#111',
+    marginBottom: 18,
+  },
+  preview: {
+    alignSelf: 'center',
+    backgroundColor: '#F5F5F5',
+    borderRadius: 8,
+    marginBottom: 22,
+  },
+  sheetActions: {
+    flexDirection: 'row',
+    gap: 16,
+  },
+  cancelBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 8,
+    backgroundColor: '#F2F2F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelText: {
+    fontSize: 17,
+    color: '#111',
+  },
+  sendBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 8,
+    backgroundColor: '#07C160',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendText: {
+    fontSize: 17,
+    color: '#fff',
+    fontWeight: '600',
+  },
 })
 
 export default ChatComposer

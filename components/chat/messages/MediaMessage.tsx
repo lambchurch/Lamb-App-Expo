@@ -32,6 +32,7 @@ import Svg, { Circle } from 'react-native-svg'
 import Icons from '@/components/common/Icons'
 import { useAppSelector } from '@/hooks/useRedux'
 import { MediaContent, WSMessage, parseMediaExtra } from '@/types/message'
+import { copyChatImageToClipboard } from '@/utils/clipboardImage'
 
 interface Props {
   message: WSMessage
@@ -594,6 +595,7 @@ function ImagePreview({
   const [index, setIndex] = useState(initialIndex)
   const [zoomed, setZoomed] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [copying, setCopying] = useState(false)
   const [hint, setHint] = useState('')
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const current = images[index] || images[initialIndex]
@@ -636,6 +638,19 @@ function ImagePreview({
     }
   }, [current?.url, imageHeaders, saving, showHint])
 
+  const copyImage = useCallback(async () => {
+    if (copying || saving || !current?.url) return
+    setCopying(true)
+    try {
+      await copyChatImageToClipboard(current.url, imageHeaders)
+      showHint('已复制')
+    } catch (err: any) {
+      showHint(err?.message || '复制失败')
+    } finally {
+      setCopying(false)
+    }
+  }, [copying, current?.url, imageHeaders, saving, showHint])
+
   return (
     <Modal visible animationType="fade" transparent statusBarTranslucent onRequestClose={onClose}>
       <GestureHandlerRootView style={[StyleSheet.absoluteFill, styles.modalBg]}>
@@ -675,6 +690,19 @@ function ImagePreview({
             <Text style={styles.saveHintText}>{hint}</Text>
           </View>
         ) : null}
+        <TouchableOpacity
+          style={[styles.saveBtn, styles.copyBtn, { bottom: Math.max(insets.bottom, 16) + 12 }]}
+          onPress={copyImage}
+          activeOpacity={0.7}
+          hitSlop={12}
+          disabled={copying || saving}
+        >
+          {copying ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <Icons.Ionicons name="copy-outline" size={24} color="#fff" />
+          )}
+        </TouchableOpacity>
         <TouchableOpacity
           style={[styles.saveBtn, { bottom: Math.max(insets.bottom, 16) + 12 }]}
           onPress={saveToAlbum}
@@ -878,6 +906,9 @@ const styles = StyleSheet.create({
     top: Platform.OS === 'ios' ? 56 : 40,
     right: 16,
     zIndex: 10,
+  },
+  copyBtn: {
+    right: 76,
   },
   saveBtn: {
     position: 'absolute',

@@ -11,7 +11,7 @@ import fluentPeople from '@/assets/icons/fluent_people.png'
 import ionPeople from '@/assets/icons/ion_people.png'
 import scan from '@/assets/icons/scan.png'
 import { Icons, Search } from '@/components'
-import { useAppDispatch, useAppSelector, useVerify } from '@/hooks'
+import { useAppDispatch, useAppSelector, useUserInfo, useVerify } from '@/hooks'
 import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
 import { Conversation } from '@/services/chat-db'
 import {
@@ -41,6 +41,8 @@ export default function StartScreen() {
   const previewGen = useAppSelector((state: any) => state.messages?.previewGen ?? 0)
   const listRef = useRef<FlashList<Conversation>>(null)
   const isVerify = useVerify()
+  const { userInfo } = useUserInfo()
+  const selfId = userInfo?.userId
   useGetFriendsListQuery(undefined, { skip: !isVerify })
   useGetGroupListQuery(undefined, { skip: !isVerify })
   const [menuShow, setMenuShow] = useState(false)
@@ -50,11 +52,16 @@ export default function StartScreen() {
 
   const listData = useMemo(
     () =>
-      [...conversationPreviews].sort((a, b) => {
-        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
-        return (b.lastTime || 0) - (a.lastTime || 0)
-      }),
-    [conversationPreviews]
+      conversationPreviews
+        .filter(
+          item =>
+            !(item.dtype === 'member' && selfId != null && Number(item.peerId) === Number(selfId))
+        )
+        .sort((a, b) => {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+          return (b.lastTime || 0) - (a.lastTime || 0)
+        }),
+    [conversationPreviews, selfId]
   )
 
   useFocusEffect(

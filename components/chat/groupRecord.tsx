@@ -57,7 +57,7 @@ export function useGroupMembers(groupId: string) {
   const { userInfo } = useUserInfo()
   const { data, isFetching, isSuccess } = useGetGroupDetailQuery(
     { groupId },
-    { skip: !groupId || !isVerify }
+    { skip: !groupId || !isVerify, refetchOnMountOrArgChange: true, refetchOnFocus: true }
   )
 
   const members = useMemo(() => {

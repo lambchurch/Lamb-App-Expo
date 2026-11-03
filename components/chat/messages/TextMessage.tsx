@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Text, TextInput, View } from 'react-native'
+import { Platform, Text, TextInput, View } from 'react-native'
 
 import { WSMessage } from '@/types/message'
 
@@ -19,6 +19,8 @@ export default function TextMessage({ message, isMine, selecting, onSelectionCha
     { start: number; end: number } | undefined
   >()
   const color = isMine ? '#fff' : '#4D4D4C'
+  // iOS Text 会把 lineHeight 多出的空间上下均分，TextInput 不会，选中时文字会偏下。
+  const iosGlyphNudge = Platform.OS === 'ios' ? -((24 - 19) / 2) : 0
 
   useEffect(() => {
     if (!selecting) {
@@ -58,10 +60,13 @@ export default function TextMessage({ message, isMine, selecting, onSelectionCha
             fontSize: 16,
             lineHeight: 24,
             color,
-            padding: 0,
+            paddingTop: 0,
+            paddingBottom: 0,
+            paddingHorizontal: 0,
             margin: 0,
             minWidth: 24,
             includeFontPadding: false,
+            transform: [{ translateY: iosGlyphNudge }],
           }}
         />
       ) : (

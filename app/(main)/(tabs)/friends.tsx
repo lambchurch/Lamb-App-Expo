@@ -6,14 +6,17 @@ import { RefreshControl, TouchableOpacity, View, Text } from 'react-native'
 
 import { LoginBtn, ShowWrapper, Search } from '@/components'
 import Icons from '@/components/common/Icons'
-import { useVerify, useAppDispatch, useAddFriendsInfo } from '@/hooks'
+import { useVerify, useAppDispatch, useAddFriendsInfo, useUserInfo } from '@/hooks'
 import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
 import { screenOptionsHasTitle, getFirstLetter } from '@/utils'
+import { friendParty } from '@/utils/friendParty'
 
 export default function FriendsScreen() {
   const router = useRouter()
   const dispatch = useAppDispatch()
   const isVerify = useVerify()
+  const { userInfo } = useUserInfo()
+  const selfId = userInfo?.userId
   const flashListRef = useRef<FlashList<any>>(null)
   const [refreshing, setRefreshing] = useState(false)
   const { data: friendData, refetch: refetchFriends } = useGetFriendsListQuery(undefined, {
@@ -63,12 +66,13 @@ export default function FriendsScreen() {
     const groups: { [key: string]: any[] } = {}
 
     friendData.data.forEach((friend: any) => {
-      const friendInfo = friend.contactee
+      const friendInfo = friendParty(friend, selfId)
+      if (selfId != null && Number(friendInfo?.id) === Number(selfId)) return
       const firstLetter = getFirstLetter(friendInfo.displayName || friendInfo.nickname || '未知')
       if (!groups[firstLetter]) {
         groups[firstLetter] = []
       }
-      groups[firstLetter].push(friend)
+      groups[firstLetter].push({ ...friend, party: friendInfo })
     })
 
     // 转换为数组并排序
@@ -77,14 +81,14 @@ export default function FriendsScreen() {
       .map(letter => ({
         title: letter,
         data: groups[letter].sort((a, b) => {
-          const nameA = a.contactee.displayName || a.contactee.nickname || ''
-          const nameB = b.contactee.displayName || b.contactee.nickname || ''
+          const nameA = a.party?.displayName || a.party?.nickname || ''
+          const nameB = b.party?.displayName || b.party?.nickname || ''
           return nameA.localeCompare(nameB)
         }),
       }))
 
     return sortedGroups
-  }, [friendData])
+  }, [friendData, selfId])
   // 处理数据生成索引和表头
   const { flatListData, groupIndexMap } = useMemo(() => {
     const flatData: any[] = []
@@ -228,7 +232,7 @@ export default function FriendsScreen() {
             if (item.type === 'header') return `header-${item.title}-${index}`
             if (item.key === 'group') return `group-${item.data?.id ?? index}`
             if (item.key === 'friends') {
-              return `friend-${item.data?.contactee?.id ?? item.data?.id ?? index}`
+              return `friend-${item.data?.party?.id ?? item.data?.contactee?.id ?? item.data?.id ?? index}`
             }
             return `row-${index}`
           }}
@@ -242,29 +246,28 @@ export default function FriendsScreen() {
               )
             }
             if (item.type === 'item' && item.key == 'friends') {
+              const person = item.data.party || friendParty(item.data, selfId)
               return (
                 <TouchableOpacity
                   className="flex flex-row px-4 items-center bg-white"
-                  onPress={() => goToFriendsDetails(item.data.contactee)}
+                  onPress={() => goToFriendsDetails(person)}
                 >
                   <Image
                     className="rounded-lg my-2"
                     style={{ width: 45, height: 45 }}
                     contentFit="cover"
                     cachePolicy="memory-disk"
-                    recyclingKey={item.data.contactee.avatar || `friend-${item.data.contactee.id}`}
+                    recyclingKey={person.avatar || `friend-${person.id}`}
                     placeholder={require('@/assets/images/friends.png')}
                     source={
-                      item.data.contactee.avatar
-                        ? { uri: item.data.contactee.avatar, width: 72, height: 72 }
+                      person.avatar
+                        ? { uri: person.avatar, width: 72, height: 72 }
                         : require('@/assets/images/friends.png')
                     }
                   />
                   <View className="flex-1 h-14 flex-row items-center ml-4 border-b border-[#000]/5">
                     <Text className="text-base">
-                      {item.data.contactee.displayName ||
-                        item.data.contactee.nickname ||
-                        '未知好友'}
+                      {person.displayName || person.nickname || '未知好友'}
                     </Text>
                   </View>
                 </TouchableOpacity>

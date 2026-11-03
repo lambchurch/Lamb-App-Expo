@@ -5,6 +5,7 @@ import { userLogout } from './user.slice'
 import {
   Conversation,
   deleteConversationData,
+  deleteSelfConversations,
   getConversation,
   listConversations,
   listMessages,
@@ -21,6 +22,7 @@ import { friendsApiSlice } from '@/services/friends.service'
 import { groupApiSlice } from '@/services/group.service'
 import { userApiSlice } from '@/services/user.service'
 import { WSMessage } from '@/types/message'
+import { friendParty } from '@/utils/friendParty'
 
 export type UpdateMessagePayload = {
   id: string
@@ -157,13 +159,14 @@ function currentUserIdFromState(state: RootStateLike) {
 function resolvePeerMeta(state: RootStateLike, dtype: string, peerId: number) {
   if (dtype === 'member') {
     const friends = friendsApiSlice.endpoints.getFriendsList.select()(state as any)?.data?.data
+    const selfId = currentUserIdFromState(state)
     const found = Array.isArray(friends)
       ? friends.find((item: any) => {
-          const user = item?.contactee || item
+          const user = friendParty(item, selfId)
           return Number(user?.id ?? user?.userId) === Number(peerId)
         })
       : null
-    const user = found?.contactee || found
+    const user = found ? friendParty(found, selfId) : null
     if (user) {
       return {
         name: user.displayName || user.nickname || '',
@@ -246,7 +249,14 @@ export const updateMessage = createAsyncThunk(
 
 export const loadConversationPreviews = createAsyncThunk(
   'messages/loadConversationPreviews',
-  async () => readPreviews(true)
+  async (_, { getState, dispatch }) => {
+    const selfId = currentUserIdFromState(getState() as RootStateLike)
+    if (selfId != null) {
+      const keys = await deleteSelfConversations(selfId)
+      keys.forEach(chatKey => dispatch(clearConversation(chatKey)))
+    }
+    return readPreviews(true)
+  }
 )
 
 /** 把离线历史按私聊 / 群聊写入本地，并累计未读 */
@@ -321,8 +331,14 @@ export const openChat = createAsyncThunk(
   'messages/openChat',
   async (
     input: { chatKey: string; dtype: string; peerId: number; name?: string; avatar?: string },
-    { dispatch }
+    { dispatch, getState }
   ) => {
+    const selfId = currentUserIdFromState(getState() as RootStateLike)
+    if (input.dtype === 'member' && selfId != null && Number(input.peerId) === Number(selfId)) {
+      const keys = await deleteSelfConversations(selfId)
+      keys.forEach(chatKey => dispatch(clearConversation(chatKey)))
+      return await readPreviews(true)
+    }
     dispatch(
       setActiveChat({
         chatKey: input.chatKey,
@@ -534,6 +550,14 @@ const messagesSlice = createSlice({
         message.createdAt = Math.floor(message.createdAt / 1000)
       }
       const currentUserId = raw.currentUserId
+      if (
+        message.dtype === 'member' &&
+        currentUserId != null &&
+        Number(message.source) === Number(currentUserId) &&
+        Number(message.destination) === Number(currentUserId)
+      ) {
+        return
+      }
       bumpPreview(state, {
         chatKey: getChatKey(message.dtype, message.destination, message.source),
         dtype: message.dtype,

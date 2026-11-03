@@ -15,7 +15,7 @@ import {
 } from 'react-native'
 
 import { Icons } from '@/components'
-import { useVerify } from '@/hooks'
+import { useUserInfo, useVerify } from '@/hooks'
 import {
   useGetFriendsListQuery,
   useGetGroupDetailQuery,
@@ -23,6 +23,7 @@ import {
   useInviteToGroupMutation,
 } from '@/services'
 import { getFirstLetter, plainHeaderItems, screenOptionsHasTitle } from '@/utils'
+import { friendParty } from '@/utils/friendParty'
 
 type SelectedUser = {
   id: number
@@ -30,8 +31,8 @@ type SelectedUser = {
   avatar: string
 }
 
-function toUser(friend: any): SelectedUser {
-  const user = friend?.contactee || friend
+function toUser(friend: any, selfId?: number): SelectedUser {
+  const user = friendParty(friend, selfId)
   return {
     id: Number(user?.id),
     name: user?.displayName || user?.nickname || '未知好友',
@@ -68,6 +69,8 @@ export default function CreateGroupScreen() {
   const inviteGroupId = Array.isArray(groupId) ? groupId[0] : groupId
   const isInviteMode = Boolean(inviteGroupId)
   const isVerify = useVerify()
+  const { userInfo } = useUserInfo()
+  const selfId = userInfo?.userId
   const flashListRef = useRef<FlashList<any>>(null)
   const avatarScrollRef = useRef<ScrollView>(null)
   const [search, setSearch] = useState('')
@@ -83,8 +86,10 @@ export default function CreateGroupScreen() {
 
   const friends: SelectedUser[] = useMemo(() => {
     if (!friendData?.data || !Array.isArray(friendData.data)) return []
-    return friendData.data.map(toUser).filter(item => item.id)
-  }, [friendData])
+    return friendData.data
+      .map(friend => toUser(friend, selfId))
+      .filter(item => item.id && Number(item.id) !== Number(selfId))
+  }, [friendData, selfId])
 
   const inGroupIds = useMemo(() => {
     if (!isInviteMode) return new Set<number>()

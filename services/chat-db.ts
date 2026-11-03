@@ -411,6 +411,21 @@ export async function deleteConversationData(chatKey: string) {
   })
 }
 
+/** 删掉和自己的私聊会话（peer 是当前用户，或 chat_key 为 member_自己_自己） */
+export async function deleteSelfConversations(userId: number) {
+  const db = await getChatDatabase()
+  const selfKey = `member_${userId}_${userId}`
+  const rows = await db.getAllAsync<{ chat_key: string }>(
+    `SELECT chat_key FROM conversations WHERE dtype = 'member' AND (peer_id = ? OR chat_key = ?)`,
+    userId,
+    selfKey
+  )
+  for (const row of rows) {
+    await deleteConversationData(row.chat_key)
+  }
+  return rows.map(row => row.chat_key)
+}
+
 export type PersistChatMessageInput = {
   message: WSMessage
   name?: string
@@ -440,6 +455,17 @@ export async function persistChatMessage(input: PersistChatMessageInput) {
   }
 
   const inserted = await insertMessage(message, chatKey)
+  const isSelfChat =
+    message.dtype === 'member' &&
+    input.currentUserId != null &&
+    Number(message.source) === Number(input.currentUserId) &&
+    Number(message.destination) === Number(input.currentUserId)
+  if (isSelfChat) {
+    const db = await getChatDatabase()
+    await db.runAsync('DELETE FROM conversations WHERE chat_key = ?', chatKey)
+    return { chatKey, inserted, message }
+  }
+
   const isMine = input.currentUserId != null && message.source === input.currentUserId
   const bumpUnread =
     (input.countUnread ?? true) && inserted && !isMine && input.activeChatKey !== chatKey

@@ -53,6 +53,7 @@ module.exports = () => {
   })
 
   plugins.push(['./plugins/withGetui', { appId, appKey, appSecret, apsEnvironment, vendors }])
+  plugins.push('./plugins/withChatImagePaste')
   plugins.push(withAndroidVersionName)
 
   return {

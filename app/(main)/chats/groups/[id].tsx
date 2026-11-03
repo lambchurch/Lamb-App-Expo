@@ -27,7 +27,7 @@ import { emojis } from '@/components/emojis'
 import { useBindActiveChat, useKeyboardHeight, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
-import { useGetGroupDetailQuery } from '@/services'
+import { useGetFriendsListQuery, useGetGroupDetailQuery } from '@/services'
 import {
   getChatKey,
   addMessage,
@@ -38,7 +38,9 @@ import {
 import { WSMessage, SendMessagePayload, encodeMediaExtra } from '@/types/message'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 import { chatCameraPickerOptions, chatLibraryPickerOptions } from '@/utils/chatMediaPicker'
+import { toPickedImage } from '@/utils/clipboardImage'
 import { prepareChatMedia, yieldToUI } from '@/utils/compressChatMedia'
+import { friendParty } from '@/utils/friendParty'
 
 import 'react-native-get-random-values'
 import * as DocumentPicker from 'expo-document-picker'
@@ -119,7 +121,11 @@ export default function GroupChatScreen() {
   const hasMoreRef = useRef(true)
   const loadingMoreRef = useRef(false)
   const didInitialScrollRef = useRef(false)
+  const stickToBottomRef = useRef(true)
   const userDraggedRef = useRef(false)
+  const offsetRef = useRef(0)
+  const nearTopRef = useRef(false)
+  const blockHistoryRef = useRef(false)
   const pendingFocusId = useRef('')
   const consumedFocusId = useRef('')
   const skipBottomScroll = useRef(false)
@@ -144,6 +150,8 @@ export default function GroupChatScreen() {
     hasMoreRef.current = true
     didInitialScrollRef.current = false
     lastMessageIdRef.current = undefined
+    stickToBottomRef.current = true
+    userDraggedRef.current = false
   }, [chatKey])
 
   useEffect(() => {
@@ -181,24 +189,39 @@ export default function GroupChatScreen() {
     }
     if (lastMessageIdRef.current !== lastMessageId) {
       lastMessageIdRef.current = lastMessageId
-      flashListRef.current?.scrollToEnd({ animated: true })
+      if (stickToBottomRef.current && !blockHistoryRef.current) {
+        flashListRef.current?.scrollToEnd({ animated: true })
+      }
     }
   }, [focusMessageId, lastMessageId])
 
+  const holdScrollPosition = useCallback(() => {
+    blockHistoryRef.current = true
+    const offset = offsetRef.current
+    const frame = requestAnimationFrame(() => {
+      flashListRef.current?.scrollToOffset({ offset, animated: false })
+    })
+    const timer = setTimeout(() => {
+      flashListRef.current?.scrollToOffset({ offset, animated: false })
+    }, 120)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  }, [])
+
   useFocusEffect(
     useCallback(() => {
+      blockHistoryRef.current = false
       if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) {
         if (skipBottomScroll.current && !focusMessageId && !pendingFocusId.current) {
           skipBottomScroll.current = false
         }
-        return
       }
-      const cancel = scrollListToBottom(false)
       return () => {
-        cancel()
-        userDraggedRef.current = false
+        blockHistoryRef.current = true
       }
-    }, [focusMessageId, scrollListToBottom])
+    }, [focusMessageId])
   )
 
   const handleQuote = useCallback((message: WSMessage) => {
@@ -239,23 +262,49 @@ export default function GroupChatScreen() {
     }
   }, [chatKey, messages, dispatch])
 
-  const { data: groupDetail } = useGetGroupDetailQuery({ groupId }, { skip: !groupId })
+  const { data: groupDetail, refetch: refetchGroupDetail } = useGetGroupDetailQuery(
+    { groupId },
+    { skip: !groupId, refetchOnMountOrArgChange: true, refetchOnFocus: true }
+  )
+  const { data: friendsData } = useGetFriendsListQuery(undefined, { skip: !groupId })
   const { memberNameMap, memberAvatarMap } = useMemo(() => {
     const names = new Map<string, string>()
     const avatars = new Map<string, string>()
+    const put = (memberId: unknown, name?: string, avatar?: string) => {
+      if (memberId == null || memberId === '') return
+      const key = String(memberId)
+      if (name && !names.has(key)) names.set(key, name)
+      if (avatar && !avatars.has(key)) avatars.set(key, avatar)
+    }
     const data = groupDetail?.data || {}
     const lists = [...(data.participants || []), ...(data.managers || [])]
     lists.forEach((item: any) => {
       const user = item?.contactee || item?.user || item
-      const memberId = user?.id ?? item?.id
-      if (!memberId) return
-      const name = user?.displayName || user?.nickname || item?.displayName || item?.nickname
-      const avatar = user?.avatar || item?.avatar || ''
-      if (name) names.set(String(memberId), name)
-      if (avatar) avatars.set(String(memberId), avatar)
+      put(
+        user?.id ?? item?.id,
+        user?.displayName || user?.nickname || item?.displayName || item?.nickname,
+        user?.avatar || item?.avatar || ''
+      )
+    })
+    const friends = Array.isArray(friendsData?.data) ? friendsData.data : []
+    friends.forEach((item: any) => {
+      const user = friendParty(item, currentUserId)
+      put(user?.id ?? user?.userId, user?.displayName || user?.nickname, user?.avatar)
     })
     return { memberNameMap: names, memberAvatarMap: avatars }
-  }, [groupDetail])
+  }, [groupDetail, friendsData, currentUserId])
+
+  const memberRefreshAtRef = useRef(0)
+  useEffect(() => {
+    const latest = messages[messages.length - 1]
+    if (!groupId || !latest) return
+    const senderId = String(latest.source)
+    if (!senderId || senderId === String(currentUserId) || memberNameMap.has(senderId)) return
+    const now = Date.now()
+    if (now - memberRefreshAtRef.current < 2000) return
+    memberRefreshAtRef.current = now
+    refetchGroupDetail()
+  }, [messages, memberNameMap, groupId, currentUserId, refetchGroupDetail])
 
   const sendPickedMedia = useCallback(
     async (assets: ImagePicker.ImagePickerAsset[]) => {
@@ -591,11 +640,19 @@ export default function GroupChatScreen() {
     quotedMessage,
   ])
 
+  const sendPastedImage = useCallback(
+    (image: Parameters<typeof toPickedImage>[0]) => {
+      if (!isConnected) {
+        Alert.alert('提示', '网络连接断开，请稍后重试')
+        return
+      }
+      sendPickedMedia([toPickedImage(image)])
+    },
+    [isConnected, sendPickedMedia]
+  )
+
   const handleSendMessage = useCallback(() => {
-    if (!inputText.trim()) {
-      // Alert.alert('提示', '请输入消息内容')
-      return
-    }
+    if (!inputText.trim()) return
 
     if (!isConnected) {
       Alert.alert('提示', '网络连接断开，请稍后重试')
@@ -705,6 +762,7 @@ export default function GroupChatScreen() {
     <Pressable
       className="mr-4"
       onPress={() => {
+        holdScrollPosition()
         router.push({
           pathname: `/groupDetail/${groupId}`,
           params: {
@@ -764,6 +822,7 @@ export default function GroupChatScreen() {
                   onQuote={handleQuote}
                   onLocateQuote={handleLocateQuote}
                   onAvatarPress={() => {
+                    holdScrollPosition()
                     const isMine = item.source === currentUserId
                     const memberId = String(item.source)
                     router.push({
@@ -789,20 +848,39 @@ export default function GroupChatScreen() {
                 })
               }}
               estimatedItemSize={80}
+              scrollsToTop={false}
               style={{ flex: 1 }}
               contentContainerStyle={{
                 paddingTop: 10,
                 paddingBottom: 10,
               }}
+              onScroll={event => {
+                const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+                offsetRef.current = contentOffset.y
+                nearTopRef.current = contentOffset.y < 80
+                if (!userDraggedRef.current || blockHistoryRef.current) return
+                const distanceFromBottom =
+                  contentSize.height - layoutMeasurement.height - contentOffset.y
+                stickToBottomRef.current = distanceFromBottom < 120
+              }}
+              scrollEventThrottle={64}
               onScrollBeginDrag={() => {
                 userDraggedRef.current = true
               }}
               onStartReached={() => {
-                if (!userDraggedRef.current) return
+                if (blockHistoryRef.current || !userDraggedRef.current || !nearTopRef.current)
+                  return
                 handleLoadOlder()
               }}
               onStartReachedThreshold={0.1}
               onContentSizeChange={() => {
+                if (blockHistoryRef.current) {
+                  flashListRef.current?.scrollToOffset({
+                    offset: offsetRef.current,
+                    animated: false,
+                  })
+                  return
+                }
                 if (!didInitialScrollRef.current && messages.length) {
                   flashListRef.current?.scrollToEnd({ animated: false })
                 }
@@ -846,6 +924,7 @@ export default function GroupChatScreen() {
                 value={inputText}
                 onChangeText={setInputText}
                 onSend={handleSendMessage}
+                onSendPastedImage={sendPastedImage}
                 showKeyboard={showKeyboard}
                 onVoicePress={handleVoicePress}
                 onEmojiPress={toggleEmojiPanel}
@@ -855,7 +934,13 @@ export default function GroupChatScreen() {
                   setShowKeyboard(true)
                   setShowEmojiPanel(false)
                   setShowMorePanel(false)
+                  if (stickToBottomRef.current) return
+                  stickToBottomRef.current = true
                   scrollListToBottom(true)
+                  setTimeout(() => {
+                    stickToBottomRef.current = true
+                    flashListRef.current?.scrollToEnd({ animated: false })
+                  }, 280)
                 }}
                 onBlur={() => {
                   if (!isManuallyDismissKeyboard) {

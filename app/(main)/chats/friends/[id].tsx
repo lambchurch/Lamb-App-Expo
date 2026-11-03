@@ -1,7 +1,7 @@
 import { FlashList } from '@shopify/flash-list'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
-import { Stack, useLocalSearchParams, router } from 'expo-router'
+import { Stack, useFocusEffect, useLocalSearchParams, router } from 'expo-router'
 import { useState, useRef, useMemo, useCallback, useEffect } from 'react'
 import {
   TouchableOpacity,
@@ -36,6 +36,7 @@ import {
 import { WSMessage, SendMessagePayload, encodeMediaExtra } from '@/types/message'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 import { chatCameraPickerOptions, chatLibraryPickerOptions } from '@/utils/chatMediaPicker'
+import { toPickedImage } from '@/utils/clipboardImage'
 import { prepareChatMedia, yieldToUI } from '@/utils/compressChatMedia'
 
 import 'react-native-get-random-values'
@@ -129,11 +130,18 @@ export default function ChatScreen() {
   const hasMoreRef = useRef(true)
   const loadingMoreRef = useRef(false)
   const didInitialScrollRef = useRef(false)
+  const stickToBottomRef = useRef(true)
+  const userDraggedRef = useRef(false)
+  const offsetRef = useRef(0)
+  const nearTopRef = useRef(false)
+  const blockHistoryRef = useRef(false)
 
   useEffect(() => {
     hasMoreRef.current = true
     didInitialScrollRef.current = false
     lastMessageIdRef.current = undefined
+    stickToBottomRef.current = true
+    userDraggedRef.current = false
   }, [chatKey])
 
   useEffect(() => {
@@ -146,7 +154,9 @@ export default function ChatScreen() {
     }
     if (lastMessageIdRef.current !== lastMessageId) {
       lastMessageIdRef.current = lastMessageId
-      flashListRef.current?.scrollToEnd({ animated: true })
+      if (stickToBottomRef.current && !blockHistoryRef.current) {
+        flashListRef.current?.scrollToEnd({ animated: true })
+      }
     }
   }, [lastMessageId])
 
@@ -523,11 +533,19 @@ export default function ChatScreen() {
     quotedMessage,
   ])
 
+  const sendPastedImage = useCallback(
+    (image: Parameters<typeof toPickedImage>[0]) => {
+      if (!isConnected) {
+        Alert.alert('提示', '网络连接断开，请稍后重试')
+        return
+      }
+      sendPickedMedia([toPickedImage(image)])
+    },
+    [isConnected, sendPickedMedia]
+  )
+
   const handleSendMessage = useCallback(() => {
-    if (!inputText.trim()) {
-      // Alert.alert('提示', '请输入消息内容')
-      return
-    }
+    if (!inputText.trim()) return
 
     if (!isConnected) {
       Alert.alert('提示', '网络连接断开，请稍后重试')
@@ -628,7 +646,32 @@ export default function ChatScreen() {
         break
     }
   }
+  const holdScrollPosition = useCallback(() => {
+    blockHistoryRef.current = true
+    const offset = offsetRef.current
+    const frame = requestAnimationFrame(() => {
+      flashListRef.current?.scrollToOffset({ offset, animated: false })
+    })
+    const timer = setTimeout(() => {
+      flashListRef.current?.scrollToOffset({ offset, animated: false })
+    }, 120)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  }, [])
+
+  useFocusEffect(
+    useCallback(() => {
+      blockHistoryRef.current = false
+      return () => {
+        blockHistoryRef.current = true
+      }
+    }, [])
+  )
+
   const goToFriendSetting = () => {
+    holdScrollPosition()
     router.push({
       pathname: `/friendDetail/friendSettings/${id}`,
       params: {
@@ -691,6 +734,7 @@ export default function ChatScreen() {
                   onQuote={handleQuote}
                   onLocateQuote={handleLocateQuote}
                   onAvatarPress={() => {
+                    holdScrollPosition()
                     const isMine = item.source === currentUserId
                     router.push({
                       pathname: `/friendDetail/${isMine ? currentUserId : friendId}`,
@@ -712,13 +756,38 @@ export default function ChatScreen() {
                 })
               }}
               estimatedItemSize={80}
+              scrollsToTop={false}
               contentContainerStyle={{
                 paddingTop: 10,
                 paddingBottom: 10,
               }}
-              onStartReached={handleLoadOlder}
+              onScroll={event => {
+                const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+                offsetRef.current = contentOffset.y
+                nearTopRef.current = contentOffset.y < 80
+                if (!userDraggedRef.current || blockHistoryRef.current) return
+                const distanceFromBottom =
+                  contentSize.height - layoutMeasurement.height - contentOffset.y
+                stickToBottomRef.current = distanceFromBottom < 120
+              }}
+              scrollEventThrottle={64}
+              onScrollBeginDrag={() => {
+                userDraggedRef.current = true
+              }}
+              onStartReached={() => {
+                if (blockHistoryRef.current || !userDraggedRef.current || !nearTopRef.current)
+                  return
+                handleLoadOlder()
+              }}
               onStartReachedThreshold={0.1}
               onContentSizeChange={() => {
+                if (blockHistoryRef.current) {
+                  flashListRef.current?.scrollToOffset({
+                    offset: offsetRef.current,
+                    animated: false,
+                  })
+                  return
+                }
                 if (!didInitialScrollRef.current && messages.length) {
                   flashListRef.current?.scrollToEnd({ animated: false })
                 }
@@ -760,6 +829,7 @@ export default function ChatScreen() {
                 value={inputText}
                 onChangeText={setInputText}
                 onSend={handleSendMessage}
+                onSendPastedImage={sendPastedImage}
                 showKeyboard={showKeyboard}
                 onVoicePress={handleVoicePress}
                 onEmojiPress={toggleEmojiPanel}
@@ -769,6 +839,13 @@ export default function ChatScreen() {
                   setShowKeyboard(true)
                   setShowEmojiPanel(false)
                   setShowMorePanel(false)
+                  if (stickToBottomRef.current) return
+                  stickToBottomRef.current = true
+                  flashListRef.current?.scrollToEnd({ animated: true })
+                  setTimeout(() => {
+                    stickToBottomRef.current = true
+                    flashListRef.current?.scrollToEnd({ animated: false })
+                  }, 280)
                 }}
                 onBlur={() => {
                   if (!isManuallyDismissKeyboard) {
