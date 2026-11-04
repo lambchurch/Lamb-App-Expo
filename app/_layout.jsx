@@ -6,6 +6,7 @@ import { Provider, useDispatch } from 'react-redux'
 import { persistStore } from 'redux-persist'
 import { PersistGate } from 'redux-persist/integration/react'
 
+import { VoiceOverlayHost } from '@/components/chat/VoiceRecordOverlay'
 import { useGetuiPush } from '@/hooks/useGetuiPush'
 import { useWebSocketGateway } from '@/hooks/useWebSocket'
 import RootNavigator from '@/navigation/RootNavigator'
@@ -54,6 +55,7 @@ export default function RootLayout() {
               <WebSocketGateway />
               <PushGateway />
               <RootNavigator />
+              <VoiceOverlayHost />
               <Toast />
             </SafeAreaProvider>
           </GestureHandlerRootView>

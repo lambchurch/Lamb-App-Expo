@@ -21,6 +21,11 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Toast from 'react-native-toast-message'
 
+import {
+  useVoiceHold,
+  voiceHoldGate,
+  type VoiceSendPayload,
+} from '@/components/chat/VoiceRecordOverlay'
 import Icons from '@/components/common/Icons'
 import { emojis } from '@/components/emojis'
 import {
@@ -58,6 +63,7 @@ interface Props {
   onFocus?: () => void
   onBlur?: () => void
   onSendPastedImage?: (image: ClipboardDraftImage) => void
+  onSendVoice?: (voice: VoiceSendPayload) => void
 }
 
 const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
@@ -72,6 +78,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
     onFocus,
     onBlur,
     onSendPastedImage,
+    onSendVoice,
   },
   ref
 ) {
@@ -158,7 +165,20 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
     onSendPastedImage?.(image)
   }
 
+  const { panHandlers: voicePanHandlers, holding: holdingVoice } = useVoiceHold({
+    onSendVoice,
+    onVoiceText: text => {
+      const prev = valueRef.current
+      onChangeTextRef.current(prev ? `${prev}${text}` : text)
+      onVoicePress()
+      setTimeout(() => {
+        if (ref && typeof ref !== 'function') ref.current?.focus()
+      }, 220)
+    },
+  })
+
   const stopListening = useCallback(() => {
+    if (voiceHoldGate.active) return
     const wasListening = listeningRef.current
     listeningRef.current = false
     setListening(false)
@@ -180,6 +200,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
   }, [value, stopListening])
 
   useSpeechRecognitionEvent('result', event => {
+    if (voiceHoldGate.active) return
     const transcript = event.results?.[0]?.transcript ?? ''
     if (!transcript) return
     onChangeTextRef.current(`${baseTextRef.current}${transcript}`)
@@ -188,10 +209,12 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
     }
   })
   useSpeechRecognitionEvent('end', () => {
+    if (voiceHoldGate.active) return
     listeningRef.current = false
     setListening(false)
   })
   useSpeechRecognitionEvent('error', () => {
+    if (voiceHoldGate.active) return
     listeningRef.current = false
     setListening(false)
   })
@@ -353,13 +376,13 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
             />
           </View>
         ) : (
-          <TouchableOpacity
+          <View
             className="flex-1 mx-2 px-4 py-3 bg-gray-100 rounded-full items-center justify-center"
-            onPressIn={() => console.log('开始录音')}
-            onPressOut={() => console.log('结束录音')}
+            style={holdingVoice ? styles.voiceHolding : undefined}
+            {...voicePanHandlers}
           >
             <Text className="text-gray-600 text-base font-medium">按住 说话</Text>
-          </TouchableOpacity>
+          </View>
         )}
 
         <TouchableOpacity className="p-2" onPress={onEmojiPress}>
@@ -526,6 +549,9 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
 })
 
 const styles = StyleSheet.create({
+  voiceHolding: {
+    backgroundColor: '#E1E1E1',
+  },
   pasteMenuWrap: {
     position: 'absolute',
     left: 52,

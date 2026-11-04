@@ -22,6 +22,7 @@ import ChatComposer from '@/components/chat/ChatComposer'
 import { MessageActionMenuProvider } from '@/components/chat/MessageActionMenu'
 import MessageBubble from '@/components/chat/MessageBubble'
 import QuoteDraftBar from '@/components/chat/QuoteDraftBar'
+import { type VoiceSendPayload } from '@/components/chat/VoiceRecordOverlay'
 import Icons from '@/components/common/Icons'
 import { emojis } from '@/components/emojis'
 import { useBindActiveChat, useChatDraft, useKeyboardHeight, useUserInfo } from '@/hooks'
@@ -599,6 +600,90 @@ export default function ChatScreen() {
     clearDraft,
   ])
 
+  const handleSendVoice = useCallback(
+    async ({ uri, duration }: VoiceSendPayload) => {
+      if (!isConnected) {
+        Alert.alert('提示', '网络连接断开，请稍后重试')
+        return
+      }
+      const messageId = uuidv4()
+      const ext = uri.split('.').pop()?.split('?')[0] || 'wav'
+      const name = `voice-${Date.now()}.${ext}`
+      const mime = ext === 'caf' ? 'audio/x-caf' : 'audio/wav'
+      const quoteId = quotedMessage?.id
+      dispatch(
+        addMessage({
+          id: messageId,
+          createdAt: Math.floor(Date.now() / 1000),
+          destination: friendId,
+          source: currentUserId,
+          dtype: 'member',
+          ctype: 'voice',
+          voice: { url: uri, duration },
+          uploadStatus: 'uploading',
+          uploadProgress: 0,
+          ...(quoteId ? { quoteId } : {}),
+        })
+      )
+      if (quoteId) setQuotedMessage(null)
+      setTimeout(() => flashListRef.current?.scrollToEnd({ animated: true }), 80)
+
+      const patchBase = {
+        id: messageId,
+        dtype: 'member' as const,
+        destination: friendId,
+        source: currentUserId,
+      }
+      try {
+        const uploadResult = await uploadFileWithProgress({
+          file: { uri, name, type: mime } as any,
+          token,
+          onProgress: () => {},
+        })
+        const shareResult = await createShareFile({
+          body: {
+            fileId: uploadResult.data.fileId,
+            receiverId: friendId,
+          },
+        }).unwrap()
+        const fileDataResult = await getSharedFile({
+          sharedId: shareResult.data.sharedId,
+        })
+        const voice = { url: fileDataResult.data.data.url as string, duration }
+        dispatch(
+          updateMessage({
+            ...patchBase,
+            patch: { uploadStatus: 'done', uploadProgress: 100, voice },
+          })
+        )
+        sendMessage({
+          id: messageId,
+          destination: friendId,
+          source: currentUserId,
+          dtype: 'member',
+          ctype: 'voice',
+          voice,
+          ...(quoteId ? { quoteId } : {}),
+        })
+      } catch (err) {
+        __DEV__ && console.warn('[upload] 语音上传异常:', err)
+        dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+        Toast.show({ type: 'error', text2: '语音发送失败' })
+      }
+    },
+    [
+      isConnected,
+      friendId,
+      currentUserId,
+      token,
+      dispatch,
+      sendMessage,
+      createShareFile,
+      getSharedFile,
+      quotedMessage,
+    ]
+  )
+
   const toggleVoiceInput = () => {
     Keyboard.dismiss()
     setShowKeyboard(!showKeyboard)
@@ -851,6 +936,7 @@ export default function ChatScreen() {
                 value={inputText}
                 onChangeText={setInputText}
                 onSend={handleSendMessage}
+                onSendVoice={handleSendVoice}
                 onSendPastedImage={sendPastedImage}
                 showKeyboard={showKeyboard}
                 onVoicePress={handleVoicePress}
