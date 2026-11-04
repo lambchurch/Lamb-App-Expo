@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite'
 
 import { CHAT_DB_NAME, chatDatabaseName } from './storage-config'
 
-const SCHEMA_VERSION = 1
+const SCHEMA_VERSION = 2
 
 const SCHEMA_V1 = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -46,6 +46,11 @@ async function migrate(instance: SQLite.SQLiteDatabase) {
   const version = row?.user_version ?? 0
   if (version < 1) {
     await instance.execAsync(SCHEMA_V1)
+  }
+  if (version < 2) {
+    await instance.execAsync(`ALTER TABLE conversations ADD COLUMN draft TEXT NOT NULL DEFAULT ''`)
+  }
+  if (version < SCHEMA_VERSION) {
     await instance.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`)
   }
 }

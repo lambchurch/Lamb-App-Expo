@@ -15,6 +15,7 @@ type ConversationRow = {
   pinned: number
   muted: number
   updated_at: number
+  draft: string
 }
 
 type MessageRow = {
@@ -42,6 +43,7 @@ export type Conversation = {
   pinned: boolean
   muted: boolean
   updatedAt: number
+  draft: string
 }
 
 export type UpsertConversationInput = {
@@ -76,6 +78,7 @@ function mapConversation(row: ConversationRow): Conversation {
     pinned: row.pinned === 1,
     muted: row.muted === 1,
     updatedAt: row.updated_at,
+    draft: row.draft || '',
   }
 }
 
@@ -151,6 +154,36 @@ export async function getConversation(chatKey: string): Promise<Conversation | n
     chatKey
   )
   return row ? mapConversation(row) : null
+}
+
+export async function setConversationDraft(input: {
+  chatKey: string
+  dtype: string
+  peerId: number
+  name?: string
+  avatar?: string
+  draft: string
+}) {
+  const db = await getChatDatabase()
+  const updatedAt = nowSec()
+  const draft = input.draft.trim() ? input.draft : ''
+  await db.runAsync(
+    `INSERT INTO conversations (
+        chat_key, dtype, peer_id, name, avatar, last_message, last_time, unread, pinned, muted, updated_at, draft
+      ) VALUES (?, ?, ?, ?, ?, '', ?, 0, 0, 0, ?, ?)
+      ON CONFLICT(chat_key) DO UPDATE SET
+        draft = excluded.draft,
+        name = CASE WHEN excluded.name != '' THEN excluded.name ELSE conversations.name END,
+        avatar = CASE WHEN excluded.avatar != '' THEN excluded.avatar ELSE conversations.avatar END`,
+    input.chatKey,
+    input.dtype,
+    input.peerId,
+    input.name || '',
+    input.avatar || '',
+    updatedAt,
+    updatedAt,
+    draft
+  )
 }
 
 export async function upsertConversation(input: UpsertConversationInput) {

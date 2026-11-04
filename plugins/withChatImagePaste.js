@@ -6,7 +6,8 @@ function withChatImagePaste(config) {
   config = withDangerousMod(config, [
     'ios',
     async config => {
-      const dir = path.join(config.modRequest.platformProjectRoot, 'app')
+      const name = config.modRequest.projectName || 'app'
+      const dir = path.join(config.modRequest.platformProjectRoot, name)
       fs.mkdirSync(dir, { recursive: true })
       fs.copyFileSync(
         path.join(__dirname, 'ios', 'ChatImagePasteMenu.m'),
@@ -48,10 +49,10 @@ function withChatImagePaste(config) {
 
   return withXcodeProject(config, config => {
     const project = config.modResults
-    const filePath = 'app/ChatImagePasteMenu.m'
+    const name = config.modRequest.projectName || 'app'
+    const filePath = `${name}/ChatImagePasteMenu.m`
     if (!project.hasFile(filePath)) {
-      const appKey =
-        project.findPBXGroupKey({ name: 'app' }) || project.findPBXGroupKey({ path: 'app' })
+      const appKey = project.findPBXGroupKey({ name }) || project.findPBXGroupKey({ path: name })
       project.addSourceFile(filePath, null, appKey)
     }
     return config

@@ -398,7 +398,14 @@ const MessageItem = ({
           </View>
           <View className="w-full mt-1 flex-row items-center">
             <Text numberOfLines={1} ellipsizeMode="tail" className="flex-1 text-[#999]">
-              {data.lastMessage}
+              {data.draft?.trim() ? (
+                <Text>
+                  <Text style={{ color: '#FA5151' }}>[草稿] </Text>
+                  {data.draft.replace(/\s+/g, ' ').trim()}
+                </Text>
+              ) : (
+                data.lastMessage
+              )}
             </Text>
             {data.muted && (
               <Image

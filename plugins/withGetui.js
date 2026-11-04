@@ -281,11 +281,16 @@ RCT_EXPORT_METHOD(setIconBadge:(nonnull NSNumber *)count)
 @end
 `
 
+function iosProjectName(config) {
+  return config.modRequest.projectName || 'app'
+}
+
 function withGetuiNativeFiles(config) {
   config = withDangerousMod(config, [
     'ios',
     async config => {
-      const dir = path.join(config.modRequest.platformProjectRoot, 'app')
+      const dir = path.join(config.modRequest.platformProjectRoot, iosProjectName(config))
+      fs.mkdirSync(dir, { recursive: true })
       fs.writeFileSync(path.join(dir, 'GetuiBootstrap.h'), GETUI_BOOTSTRAP_H)
       fs.writeFileSync(path.join(dir, 'GetuiBootstrap.m'), GETUI_BOOTSTRAP_M)
       return config
@@ -294,17 +299,15 @@ function withGetuiNativeFiles(config) {
 
   return withXcodeProject(config, config => {
     const project = config.modResults
-    const filePath = 'app/GetuiBootstrap.m'
+    const name = iosProjectName(config)
+    const groupKey = project.findPBXGroupKey({ name }) || project.findPBXGroupKey({ path: name })
+    const filePath = `${name}/GetuiBootstrap.m`
     if (!project.hasFile(filePath)) {
-      const appKey =
-        project.findPBXGroupKey({ name: 'app' }) || project.findPBXGroupKey({ path: 'app' })
-      project.addSourceFile(filePath, null, appKey)
+      project.addSourceFile(filePath, null, groupKey)
     }
-    const headerPath = 'app/GetuiBootstrap.h'
+    const headerPath = `${name}/GetuiBootstrap.h`
     if (!project.hasFile(headerPath)) {
-      const appKey =
-        project.findPBXGroupKey({ name: 'app' }) || project.findPBXGroupKey({ path: 'app' })
-      project.addHeaderFile(headerPath, null, appKey)
+      project.addHeaderFile(headerPath, null, groupKey)
     }
     return config
   })
@@ -314,10 +317,11 @@ function withGetuiBridgingHeader(config) {
   return withDangerousMod(config, [
     'ios',
     async config => {
+      const name = iosProjectName(config)
       const headerPath = path.join(
         config.modRequest.platformProjectRoot,
-        'app',
-        'app-Bridging-Header.h'
+        name,
+        `${name}-Bridging-Header.h`
       )
       if (!fs.existsSync(headerPath)) return config
       let contents = fs.readFileSync(headerPath, 'utf8')

@@ -17,7 +17,7 @@ export default function StartScreen() {
       <View className="bg-white flex items-center justify-center h-4/6">
         <Image
           source={require('@/assets/images/start.png')} // 静态资源路径
-          style={{ width: 330, height: 216 }}
+          style={{ width: 183, height: 174 }}
           contentFit="cover"
           className="inline-block"
         />

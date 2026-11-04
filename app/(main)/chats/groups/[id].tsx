@@ -24,7 +24,7 @@ import MessageBubble from '@/components/chat/MessageBubble'
 import QuoteDraftBar from '@/components/chat/QuoteDraftBar'
 import Icons from '@/components/common/Icons'
 import { emojis } from '@/components/emojis'
-import { useBindActiveChat, useKeyboardHeight, useUserInfo } from '@/hooks'
+import { useBindActiveChat, useChatDraft, useKeyboardHeight, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
 import { useGetFriendsListQuery, useGetGroupDetailQuery } from '@/services'
@@ -115,6 +115,16 @@ export default function GroupChatScreen() {
     peerId: groupId,
     name: groupInfo.name,
     avatar: groupInfo.avatar,
+  })
+
+  const { clearDraft } = useChatDraft({
+    chatKey,
+    dtype: 'group',
+    peerId: groupId,
+    name: groupInfo.name,
+    avatar: groupInfo.avatar,
+    inputText,
+    setInputText,
   })
 
   const lastMessageId = messages[messages.length - 1]?.id
@@ -679,12 +689,22 @@ export default function GroupChatScreen() {
 
     sendMessage(payload)
     setInputText('')
+    clearDraft()
     setQuotedMessage(null)
 
     setTimeout(() => {
       flashListRef.current?.scrollToEnd({ animated: true })
     }, 100)
-  }, [inputText, isConnected, groupId, currentUserId, dispatch, sendMessage, quotedMessage])
+  }, [
+    inputText,
+    isConnected,
+    groupId,
+    currentUserId,
+    dispatch,
+    sendMessage,
+    quotedMessage,
+    clearDraft,
+  ])
 
   const toggleVoiceInput = () => {
     Keyboard.dismiss()

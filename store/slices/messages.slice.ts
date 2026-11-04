@@ -12,6 +12,7 @@ import {
   listMessagesAround,
   persistChatMessage,
   previewFromMessage,
+  setConversationDraft,
   setConversationMuted,
   setConversationPinned,
   updateMessageRecord,
@@ -49,6 +50,7 @@ interface MessagesState {
   previewGen: number
   activeChatKey: string | null
   activeChatMeta: { name?: string; avatar?: string } | null
+  pendingDrafts: Record<string, string>
 }
 
 const initialState: MessagesState = {
@@ -57,6 +59,7 @@ const initialState: MessagesState = {
   previewGen: 0,
   activeChatKey: null,
   activeChatMeta: null,
+  pendingDrafts: {},
 }
 
 let previewWriteGen = 0
@@ -70,7 +73,18 @@ function applyPreviews(state: MessagesState, payload: { previews: Conversation[]
   if (payload.gen !== previewWriteGen) return
   if (payload.gen < state.previewGen) return
   state.previewGen = payload.gen
-  state.conversationPreviews = payload.previews
+  const pending = state.pendingDrafts
+  const previews = payload.previews.map(item =>
+    Object.prototype.hasOwnProperty.call(pending, item.chatKey)
+      ? { ...item, draft: pending[item.chatKey] }
+      : item
+  )
+  Object.entries(pending).forEach(([chatKey, draft]) => {
+    if (!draft.trim() || previews.some(item => item.chatKey === chatKey)) return
+    const existing = state.conversationPreviews.find(item => item.chatKey === chatKey)
+    if (existing) previews.unshift({ ...existing, draft })
+  })
+  state.conversationPreviews = previews
 }
 
 async function readPreviews(afterWrite = false) {
@@ -131,6 +145,7 @@ function bumpPreview(
           pinned: false,
           muted: false,
           updatedAt: now,
+          draft: '',
         }
       : {
           ...state.conversationPreviews[idx],
@@ -255,6 +270,22 @@ export const loadConversationPreviews = createAsyncThunk(
       const keys = await deleteSelfConversations(selfId)
       keys.forEach(chatKey => dispatch(clearConversation(chatKey)))
     }
+    return readPreviews(true)
+  }
+)
+
+export const saveChatDraft = createAsyncThunk(
+  'messages/saveChatDraft',
+  async (input: {
+    chatKey: string
+    dtype: string
+    peerId: number
+    name?: string
+    avatar?: string
+    draft: string
+  }) => {
+    const draft = input.draft.trim() ? input.draft : ''
+    await setConversationDraft({ ...input, draft })
     return readPreviews(true)
   }
 )
@@ -530,6 +561,7 @@ const messagesSlice = createSlice({
           pinned: false,
           muted: false,
           updatedAt: now,
+          draft: '',
         })
         return
       }
@@ -587,6 +619,39 @@ const messagesSlice = createSlice({
       applyPreviews(state, action.payload)
     })
     builder.addCase(loadConversationPreviews.fulfilled, (state, action) => {
+      applyPreviews(state, action.payload)
+    })
+    builder.addCase(saveChatDraft.pending, (state, action) => {
+      const draft = action.meta.arg.draft.trim() ? action.meta.arg.draft : ''
+      const { chatKey, dtype, peerId, name, avatar } = action.meta.arg
+      state.pendingDrafts[chatKey] = draft
+      const idx = state.conversationPreviews.findIndex(item => item.chatKey === chatKey)
+      if (idx === -1) {
+        if (!draft) return
+        const now = Math.floor(Date.now() / 1000)
+        state.conversationPreviews.unshift({
+          chatKey,
+          dtype,
+          peerId,
+          name: name || '',
+          avatar: avatar || '',
+          lastMessage: '',
+          lastTime: now,
+          unread: 0,
+          pinned: false,
+          muted: false,
+          updatedAt: now,
+          draft,
+        })
+        return
+      }
+      state.conversationPreviews[idx] = { ...state.conversationPreviews[idx], draft }
+    })
+    builder.addCase(saveChatDraft.fulfilled, (state, action) => {
+      const saved = action.meta.arg.draft.trim() ? action.meta.arg.draft : ''
+      if (state.pendingDrafts[action.meta.arg.chatKey] === saved) {
+        delete state.pendingDrafts[action.meta.arg.chatKey]
+      }
       applyPreviews(state, action.payload)
     })
     builder.addCase(syncHistoryMessages.fulfilled, (state, action) => {

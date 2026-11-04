@@ -24,7 +24,7 @@ import MessageBubble from '@/components/chat/MessageBubble'
 import QuoteDraftBar from '@/components/chat/QuoteDraftBar'
 import Icons from '@/components/common/Icons'
 import { emojis } from '@/components/emojis'
-import { useBindActiveChat, useKeyboardHeight, useUserInfo } from '@/hooks'
+import { useBindActiveChat, useChatDraft, useKeyboardHeight, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
 import {
@@ -124,6 +124,16 @@ export default function ChatScreen() {
     peerId: friendId,
     name: friendInfo.displayName,
     avatar: friendInfo.avatar,
+  })
+
+  const { clearDraft } = useChatDraft({
+    chatKey,
+    dtype: 'member',
+    peerId: friendId,
+    name: friendInfo.displayName,
+    avatar: friendInfo.avatar,
+    inputText,
+    setInputText,
   })
 
   const lastMessageId = messages[messages.length - 1]?.id
@@ -572,12 +582,22 @@ export default function ChatScreen() {
 
     sendMessage(payload)
     setInputText('')
+    clearDraft()
     setQuotedMessage(null)
 
     setTimeout(() => {
       flashListRef.current?.scrollToEnd({ animated: true })
     }, 100)
-  }, [inputText, isConnected, friendId, currentUserId, dispatch, sendMessage, quotedMessage])
+  }, [
+    inputText,
+    isConnected,
+    friendId,
+    currentUserId,
+    dispatch,
+    sendMessage,
+    quotedMessage,
+    clearDraft,
+  ])
 
   const toggleVoiceInput = () => {
     Keyboard.dismiss()

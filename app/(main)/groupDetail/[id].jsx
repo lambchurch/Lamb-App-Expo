@@ -1,8 +1,9 @@
 import { FlashList } from '@shopify/flash-list'
+import * as Clipboard from 'expo-clipboard'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   TouchableOpacity,
   Pressable,
@@ -11,7 +12,9 @@ import {
   ScrollView,
   TextInput,
   Dimensions,
+  Platform,
 } from 'react-native'
+import Toast from 'react-native-toast-message'
 
 import { HandleResponse, ShowWrapper } from '@/components'
 import { useUserInfo, useVerify } from '@/hooks'
@@ -24,6 +27,10 @@ export default function GroupDetail() {
   const [remark, setRemark] = useState('')
   const [isShowNoticeEdit, setIsShowNoticeEdit] = useState(false)
   const [notice, setNotice] = useState('')
+  const [selectingNotice, setSelectingNotice] = useState(false)
+  const [noticeSelection, setNoticeSelection] = useState()
+  const selectedNoticeRef = useRef('')
+  const noticeInputRef = useRef(null)
   const editingNameRef = useRef(false)
   const editingNoticeRef = useRef(false)
   const [isNotice, setIsNotice] = useState(true)
@@ -105,6 +112,7 @@ export default function GroupDetail() {
     })
   }
   const startEditNotice = () => {
+    setSelectingNotice(false)
     setNotice(groupDetailData?.notices || '')
     editingNoticeRef.current = true
     setIsShowNoticeEdit(true)
@@ -121,6 +129,35 @@ export default function GroupDetail() {
       notices,
     })
   }
+  const noticeText = groupDetailData?.notices ? String(groupDetailData.notices) : ''
+
+  useEffect(() => {
+    if (!selectingNotice) {
+      setNoticeSelection(undefined)
+      return
+    }
+    setNoticeSelection({ start: 0, end: noticeText.length })
+    selectedNoticeRef.current = noticeText
+    const focusTimer = setTimeout(() => noticeInputRef.current?.focus(), 40)
+    const releaseTimer = setTimeout(() => setNoticeSelection(undefined), 400)
+    return () => {
+      clearTimeout(focusTimer)
+      clearTimeout(releaseTimer)
+    }
+  }, [selectingNotice, noticeText])
+
+  const copySelectedNotice = async () => {
+    const text = selectedNoticeRef.current || noticeText
+    if (!text) return
+    try {
+      await Clipboard.setStringAsync(text)
+      Toast.show({ type: 'success', text2: '已复制' })
+    } catch {
+      Toast.show({ type: 'error', text2: '复制失败' })
+    }
+    setSelectingNotice(false)
+  }
+
   const settingButton = (
     <Pressable
       onPress={() => {
@@ -149,7 +186,18 @@ export default function GroupDetail() {
           unstable_headerRightItems: () => plainHeaderItems(settingButton),
         }}
       />
-      <ScrollView className="bg-[#fafbfc]">
+      <View className="flex-1">
+        {selectingNotice ? (
+          <Pressable
+            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+            onPress={() => setSelectingNotice(false)}
+          />
+        ) : null}
+        <ScrollView
+          className="bg-[#fafbfc]"
+          scrollEnabled={!selectingNotice}
+          pointerEvents={selectingNotice ? 'box-none' : 'auto'}
+        >
         <View className="flex justify-center items-center bg-white pb-3">
           <Image
             source={require('@/assets/images/friends.png')} // 静态资源路径
@@ -319,16 +367,23 @@ export default function GroupDetail() {
         <View className="bg-white my-2">
           <View className="flex-row items-stretch justify-between w-full px-4 mb-2 pt-2">
             <Text className="text-base font-medium">群公告</Text>
-            {isManager && (
-              <TouchableOpacity onPress={isShowNoticeEdit ? saveGroupNotice : startEditNotice}>
-                <Text className="text-sm font-medium text-[#1677FF]">
-                  {isShowNoticeEdit ? '完成' : '编辑'}
-                </Text>
-              </TouchableOpacity>
-            )}
+            <View className="flex-row items-center">
+              {selectingNotice ? (
+                <TouchableOpacity onPress={copySelectedNotice} className="mr-4">
+                  <Text className="text-sm font-medium text-[#1677FF]">复制</Text>
+                </TouchableOpacity>
+              ) : null}
+              {isManager && (
+                <TouchableOpacity onPress={isShowNoticeEdit ? saveGroupNotice : startEditNotice}>
+                  <Text className="text-sm font-medium text-[#1677FF]">
+                    {isShowNoticeEdit ? '完成' : '编辑'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
 
-          <View className="h-24 text-[#4D4D4C] px-4">
+          <View className="overflow-hidden px-4" style={{ height: 96 }}>
             {isManager && isShowNoticeEdit ? (
               <TextInput
                 placeholder="请输入群公告"
@@ -339,8 +394,44 @@ export default function GroupDetail() {
                 autoFocus
                 style={{ fontSize: 14, color: '#4D4D4C', height: 88 }}
               />
+            ) : selectingNotice ? (
+              <TextInput
+                ref={noticeInputRef}
+                value={noticeText}
+                multiline
+                scrollEnabled={false}
+                showSoftInputOnFocus={false}
+                selectTextOnFocus
+                contextMenuHidden={Platform.OS === 'ios'}
+                underlineColorAndroid="transparent"
+                textAlignVertical="top"
+                {...(noticeSelection ? { selection: noticeSelection } : {})}
+                selectionColor="rgba(22,119,255,0.35)"
+                onSelectionChange={event => {
+                  const { start, end } = event.nativeEvent.selection
+                  selectedNoticeRef.current =
+                    start < end ? noticeText.slice(start, end) : noticeText
+                }}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 16,
+                  right: 16,
+                  height: 96,
+                  fontSize: 14,
+                  color: '#4D4D4C',
+                  padding: 0,
+                  margin: 0,
+                }}
+              />
             ) : (
-              <Text>{groupDetailData?.notices ? groupDetailData.notices : '暂无公告'}</Text>
+              <Pressable
+                delayLongPress={350}
+                disabled={!noticeText}
+                onLongPress={() => setSelectingNotice(true)}
+              >
+                <Text>{noticeText || '暂无公告'}</Text>
+              </Pressable>
             )}
           </View>
         </View>
@@ -366,7 +457,8 @@ export default function GroupDetail() {
             })}
           </View>
         </View> */}
-      </ScrollView>
+        </ScrollView>
+      </View>
 
       {(isUpdateSuccess || isUpdateError) && (
         <HandleResponse
