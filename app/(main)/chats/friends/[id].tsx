@@ -91,7 +91,7 @@ export default function ChatScreen() {
   }, [storeMessages])
 
   const [inputText, setInputText] = useState('')
-  const { height: keyboardHeight, panelHeight } = useKeyboardHeight()
+  const { height: keyboardHeight, shown: keyboardShown, panelHeight } = useKeyboardHeight()
   const [showKeyboard, setShowKeyboard] = useState(true)
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [showMorePanel, setShowMorePanel] = useState(false)
@@ -143,6 +143,7 @@ export default function ChatScreen() {
   const loadingMoreRef = useRef(false)
   const didInitialScrollRef = useRef(false)
   const stickToBottomRef = useRef(true)
+  const pinKeyboardRef = useRef(false)
   const userDraggedRef = useRef(false)
   const offsetRef = useRef(0)
   const nearTopRef = useRef(false)
@@ -153,8 +154,50 @@ export default function ChatScreen() {
     didInitialScrollRef.current = false
     lastMessageIdRef.current = undefined
     stickToBottomRef.current = true
+    pinKeyboardRef.current = false
     userDraggedRef.current = false
   }, [chatKey])
+
+  useEffect(() => {
+    let timers: ReturnType<typeof setTimeout>[] = []
+    const clearTimers = () => {
+      timers.forEach(clearTimeout)
+      timers = []
+    }
+    const scroll = () => {
+      if (blockHistoryRef.current) return
+      if (!stickToBottomRef.current && !pinKeyboardRef.current) return
+      stickToBottomRef.current = true
+      flashListRef.current?.scrollToEnd({ animated: false })
+    }
+    const arm = () => {
+      if (blockHistoryRef.current) return
+      if (!stickToBottomRef.current && !pinKeyboardRef.current) return
+      pinKeyboardRef.current = true
+      clearTimers()
+      scroll()
+      timers = [48, 160, 320].map(ms => setTimeout(scroll, ms))
+      timers.push(
+        setTimeout(() => {
+          pinKeyboardRef.current = false
+        }, 360)
+      )
+    }
+    const disarm = () => {
+      pinKeyboardRef.current = false
+      clearTimers()
+    }
+    const subs = [
+      Keyboard.addListener('keyboardWillShow', arm),
+      Keyboard.addListener('keyboardDidShow', arm),
+      Keyboard.addListener('keyboardWillHide', disarm),
+      Keyboard.addListener('keyboardDidHide', disarm),
+    ]
+    return () => {
+      subs.forEach(sub => sub.remove())
+      disarm()
+    }
+  }, [])
 
   useEffect(() => {
     if (!lastMessageId) return
@@ -600,6 +643,38 @@ export default function ChatScreen() {
     clearDraft,
   ])
 
+  const handleSendText = useCallback(
+    (content: string) => {
+      const text = content.trim()
+      if (!text) return
+      if (!isConnected) {
+        Alert.alert('提示', '网络连接断开，请稍后重试')
+        return
+      }
+      const payload: SendMessagePayload = {
+        destination: friendId,
+        source: currentUserId,
+        dtype: 'member',
+        ctype: 'text',
+        text: { content: text },
+        id: uuidv4(),
+        ...(quotedMessage?.id ? { quoteId: quotedMessage.id } : {}),
+      }
+      dispatch(
+        addMessage({
+          createdAt: Math.floor(Date.now() / 1000),
+          ...payload,
+        })
+      )
+      sendMessage(payload)
+      setQuotedMessage(null)
+      setTimeout(() => {
+        flashListRef.current?.scrollToEnd({ animated: true })
+      }, 100)
+    },
+    [isConnected, friendId, currentUserId, dispatch, sendMessage, quotedMessage]
+  )
+
   const handleSendVoice = useCallback(
     async ({ uri, duration }: VoiceSendPayload) => {
       if (!isConnected) {
@@ -809,11 +884,6 @@ export default function ChatScreen() {
         enabled={!accessoryOpen}
         className="flex-1 bg-white"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
-        style={
-          Platform.OS === 'android'
-            ? { flex: 1, paddingBottom: accessoryOpen ? 0 : keyboardHeight }
-            : undefined
-        }
       >
         <MessageActionMenuProvider onTextSelectingChange={setTextSelecting}>
           <View className="flex-1">
@@ -864,6 +934,14 @@ export default function ChatScreen() {
               }}
               estimatedItemSize={80}
               scrollsToTop={false}
+              onLayout={() => {
+                if (!pinKeyboardRef.current || blockHistoryRef.current) return
+                requestAnimationFrame(() => {
+                  if (!pinKeyboardRef.current || blockHistoryRef.current) return
+                  stickToBottomRef.current = true
+                  flashListRef.current?.scrollToEnd({ animated: false })
+                })
+              }}
               contentContainerStyle={{
                 paddingTop: 10,
                 paddingBottom: 10,
@@ -873,6 +951,10 @@ export default function ChatScreen() {
                 offsetRef.current = contentOffset.y
                 nearTopRef.current = contentOffset.y < 80
                 if (!userDraggedRef.current || blockHistoryRef.current) return
+                if (pinKeyboardRef.current) {
+                  stickToBottomRef.current = true
+                  return
+                }
                 const distanceFromBottom =
                   contentSize.height - layoutMeasurement.height - contentOffset.y
                 stickToBottomRef.current = distanceFromBottom < 120
@@ -880,6 +962,7 @@ export default function ChatScreen() {
               scrollEventThrottle={64}
               onScrollBeginDrag={() => {
                 userDraggedRef.current = true
+                pinKeyboardRef.current = false
               }}
               onStartReached={() => {
                 if (blockHistoryRef.current || !userDraggedRef.current || !nearTopRef.current)
@@ -916,10 +999,9 @@ export default function ChatScreen() {
               className="bg-white px-4 py-2"
               style={{
                 paddingBottom:
-                  Platform.OS === 'android' &&
-                  (accessoryOpen || (showKeyboard && keyboardHeight > 0))
-                    ? 8
-                    : 40,
+                  Platform.OS === 'android' && (accessoryOpen || keyboardShown) ? 8 : 40,
+                marginBottom:
+                  Platform.OS === 'android' && keyboardShown && !accessoryOpen ? keyboardHeight : 0,
               }}
             >
               {quotedMessage ? (
@@ -936,6 +1018,7 @@ export default function ChatScreen() {
                 value={inputText}
                 onChangeText={setInputText}
                 onSend={handleSendMessage}
+                onSendText={handleSendText}
                 onSendVoice={handleSendVoice}
                 onSendPastedImage={sendPastedImage}
                 showKeyboard={showKeyboard}

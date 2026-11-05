@@ -1,9 +1,20 @@
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { PanResponder, StyleSheet, Text, Vibration, View } from 'react-native'
+import {
+  PanResponder,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Defs, Ellipse, LinearGradient, Stop } from 'react-native-svg'
 import Toast from 'react-native-toast-message'
+
+import Icons from '@/components/common/Icons'
+import { useKeyboardHeight } from '@/hooks/useKeyboardHeight'
 
 const GREEN = '#62E56C'
 const RED = '#FF5252'
@@ -12,14 +23,33 @@ const HINT = '#FFFFFF'
 export type VoiceZone = 'send' | 'cancel' | 'text'
 export type VoiceSendPayload = { uri: string; duration: number }
 
-type Phase = 'idle' | 'recording' | 'short'
+type Phase = 'idle' | 'recording' | 'short' | 'edit'
 type Frame = { x: number; y: number; width: number; height: number }
 
 type OverlaySnap = {
   phase: Phase
   zone: VoiceZone
   volume: number
+  transcript: string
+  voiceUri: string | null
+  voiceDuration: number
 }
+
+const idleOverlay: OverlaySnap = {
+  phase: 'idle',
+  zone: 'send',
+  volume: 0,
+  transcript: '',
+  voiceUri: null,
+  voiceDuration: 0,
+}
+
+type EditBridge = {
+  sendText: (text: string) => void
+  sendVoice: (voice: VoiceSendPayload) => void
+}
+
+let editBridge: EditBridge | null = null
 
 /** 按住说话进行中时，输入框的语音识别监听不要改草稿 */
 export const voiceHoldGate = { active: false }
@@ -30,7 +60,7 @@ const voiceHitFrames: { cancel: Frame | null; text: Frame | null } = {
 }
 let screenBox = { width: 0, height: 0 }
 
-let overlayState: OverlaySnap = { phase: 'idle', zone: 'send', volume: 0 }
+let overlayState: OverlaySnap = { ...idleOverlay }
 const overlayListeners = new Set<() => void>()
 
 function updateVoiceOverlay(patch: Partial<OverlaySnap>) {
@@ -82,21 +112,31 @@ export function VoiceOverlayHost() {
   if (snap.phase === 'idle') return null
 
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.host]}>
-      <VoiceRecordOverlay phase={snap.phase} zone={snap.zone} volume={snap.volume} />
+    <View
+      pointerEvents={snap.phase === 'edit' ? 'auto' : 'none'}
+      style={[StyleSheet.absoluteFill, styles.host]}
+    >
+      <VoiceRecordOverlay
+        phase={snap.phase}
+        zone={snap.zone}
+        volume={snap.volume}
+        transcript={snap.transcript}
+        voiceUri={snap.voiceUri}
+        voiceDuration={snap.voiceDuration}
+      />
     </View>
   )
 }
 
 export function useVoiceHold({
   onSendVoice,
-  onVoiceText,
+  onSendText,
 }: {
   onSendVoice?: (voice: VoiceSendPayload) => void
-  onVoiceText?: (text: string) => void
+  onSendText?: (text: string) => void
 }) {
   const onSendVoiceRef = useRef(onSendVoice)
-  const onVoiceTextRef = useRef(onVoiceText)
+  const onSendTextRef = useRef(onSendText)
   const holdingRef = useRef(false)
   const zoneRef = useRef<VoiceZone>('send')
   const sessionRef = useRef(0)
@@ -110,13 +150,17 @@ export function useVoiceHold({
   const [holding, setHolding] = useState(false)
 
   onSendVoiceRef.current = onSendVoice
-  onVoiceTextRef.current = onVoiceText
+  onSendTextRef.current = onSendText
+  editBridge = {
+    sendText: text => onSendTextRef.current?.(text),
+    sendVoice: voice => onSendVoiceRef.current?.(voice),
+  }
 
   const hide = () => {
     voiceHoldGate.active = false
     holdingRef.current = false
     setHolding(false)
-    updateVoiceOverlay({ phase: 'idle', zone: 'send', volume: 0 })
+    updateVoiceOverlay({ ...idleOverlay })
   }
 
   const releaseModule = (mode: 'stop' | 'abort') => {
@@ -160,7 +204,9 @@ export function useVoiceHold({
   useSpeechRecognitionEvent('result', event => {
     if (!voiceHoldGate.active) return
     const transcript = event.results?.[0]?.transcript ?? ''
-    if (transcript) transcriptRef.current = transcript
+    if (!transcript || transcript === transcriptRef.current) return
+    transcriptRef.current = transcript
+    updateVoiceOverlay({ transcript })
   })
   useSpeechRecognitionEvent('audioend', event => {
     if (event.uri) fileRef.current = event.uri
@@ -193,12 +239,7 @@ export function useVoiceHold({
     startedModuleRef.current = false
     transcriptRef.current = ''
     fileRef.current = null
-    updateVoiceOverlay({ phase: 'recording', zone: 'send', volume: 0.15 })
-    try {
-      Vibration.vibrate(12)
-    } catch {
-      // 部分机型没有振动器
-    }
+    updateVoiceOverlay({ ...idleOverlay, phase: 'recording', volume: 0.15 })
 
     try {
       const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync()
@@ -265,17 +306,29 @@ export function useVoiceHold({
       return
     }
 
-    updateVoiceOverlay({ phase: 'idle', zone: 'send', volume: 0 })
+    if (zone !== 'text') {
+      updateVoiceOverlay({ phase: 'idle', zone: 'send', volume: 0 })
+    }
     await releaseModule('stop')
     if (session !== sessionRef.current) return
 
     if (zone === 'text') {
       const text = transcriptRef.current.trim()
-      if (!text) {
+      const uri = fileRef.current
+      const duration = Math.max(1, Math.round(elapsed / 1000))
+      if (!text && !uri) {
         Toast.show({ type: 'info', text2: '未识别到文字' })
+        updateVoiceOverlay({ ...idleOverlay })
         return
       }
-      onVoiceTextRef.current?.(text)
+      updateVoiceOverlay({
+        phase: 'edit',
+        zone: 'text',
+        volume: 0,
+        transcript: text,
+        voiceUri: uri,
+        voiceDuration: duration,
+      })
       return
     }
 
@@ -298,7 +351,8 @@ export function useVoiceHold({
       } catch {
         // module already stopped
       }
-      updateVoiceOverlay({ phase: 'idle', zone: 'send', volume: 0 })
+      updateVoiceOverlay({ ...idleOverlay })
+      editBridge = null
     }
   }, [])
 
@@ -329,10 +383,16 @@ function VoiceRecordOverlay({
   phase,
   zone,
   volume,
+  transcript,
+  voiceUri,
+  voiceDuration,
 }: {
   phase: Phase
   zone: VoiceZone
   volume: number
+  transcript: string
+  voiceUri: string | null
+  voiceDuration: number
 }) {
   const insets = useSafeAreaInsets()
   const cancelRef = useRef<View>(null)
@@ -361,7 +421,13 @@ function VoiceRecordOverlay({
         }
       }}
     >
-      {phase === 'short' ? (
+      {phase === 'edit' ? (
+        <VoiceTextEditor
+          initialText={transcript}
+          voiceUri={voiceUri}
+          voiceDuration={voiceDuration}
+        />
+      ) : phase === 'short' ? (
         <View style={styles.shortCard}>
           <View style={styles.shortIcon}>
             <Text style={styles.shortBang}>!</Text>
@@ -370,7 +436,7 @@ function VoiceRecordOverlay({
         </View>
       ) : (
         <>
-          <BubbleBlock zone={zone} volume={volume} />
+          <BubbleBlock zone={zone} volume={volume} transcript={transcript} />
           <View style={[styles.bottom, { height: 206 + insets.bottom }]}>
             <RecordArc height={206 + insets.bottom} />
             <View style={styles.actions}>
@@ -410,7 +476,15 @@ function VoiceRecordOverlay({
   )
 }
 
-function BubbleBlock({ zone, volume }: { zone: VoiceZone; volume: number }) {
+function BubbleBlock({
+  zone,
+  volume,
+  transcript,
+}: {
+  zone: VoiceZone
+  volume: number
+  transcript: string
+}) {
   if (zone === 'cancel') {
     return (
       <View style={[styles.bubbleSlot, styles.bubbleLeft]}>
@@ -425,8 +499,17 @@ function BubbleBlock({ zone, volume }: { zone: VoiceZone; volume: number }) {
     return (
       <View style={[styles.bubbleSlot, styles.bubbleStretch]}>
         <SpeechBubble color={GREEN} tail="right" fill>
-          <Caret />
-          <Waveform color="#1C1C1C" volume={volume} />
+          <View style={styles.liveTextRow}>
+            {transcript ? (
+              <Text style={styles.liveText} numberOfLines={4}>
+                {transcript}
+              </Text>
+            ) : null}
+            <Caret />
+          </View>
+          <View style={styles.liveWave} pointerEvents="none">
+            <Waveform color="#1C1C1C" volume={volume} mini />
+          </View>
         </SpeechBubble>
         <Text style={[styles.hint, styles.hintRight]}>松手 编辑</Text>
       </View>
@@ -438,6 +521,81 @@ function BubbleBlock({ zone, volume }: { zone: VoiceZone; volume: number }) {
         <Waveform color="#1A1A1A" volume={volume} />
       </SpeechBubble>
       <Text style={styles.hint}>松手 发语音</Text>
+    </View>
+  )
+}
+
+function VoiceTextEditor({
+  initialText,
+  voiceUri,
+  voiceDuration,
+}: {
+  initialText: string
+  voiceUri: string | null
+  voiceDuration: number
+}) {
+  const insets = useSafeAreaInsets()
+  const { height: windowHeight } = useWindowDimensions()
+  const { height: keyboardHeight } = useKeyboardHeight()
+  const [draft, setDraft] = useState(initialText)
+  const canSend = draft.trim().length > 0
+  const keyboardLift = Math.min(keyboardHeight, Math.round(windowHeight * 0.42))
+  const bottomPad = (keyboardLift > 0 ? keyboardLift : insets.bottom + 28) + 20
+
+  const close = () => {
+    updateVoiceOverlay({ ...idleOverlay })
+  }
+
+  const sendText = () => {
+    const text = draft.trim()
+    if (!text) return
+    editBridge?.sendText(text)
+    close()
+  }
+
+  const sendVoice = () => {
+    if (!voiceUri) {
+      Toast.show({ type: 'error', text2: '原语音不可用' })
+      return
+    }
+    editBridge?.sendVoice({ uri: voiceUri, duration: voiceDuration })
+    close()
+  }
+
+  return (
+    <View style={[styles.editor, { height: windowHeight }]}>
+      <Pressable onPress={close} hitSlop={12} style={[styles.editorClose, { top: insets.top + 8 }]}>
+        <Icons.Ionicons name="close" size={28} color="#F2F2F2" />
+      </Pressable>
+      <View style={[styles.editorDock, { paddingBottom: bottomPad }]}>
+        <View style={styles.editorBubbleWrap}>
+          <View style={styles.editorBubble}>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              multiline
+              autoFocus
+              placeholder="编辑文字"
+              placeholderTextColor="rgba(0,0,0,0.35)"
+              style={styles.editorInput}
+              textAlignVertical="top"
+            />
+          </View>
+          <View style={[styles.tail, styles.tailRight, { borderTopColor: GREEN }]} />
+        </View>
+        <View style={styles.editorActions}>
+          <Pressable style={styles.editorVoiceBtn} onPress={sendVoice}>
+            <Text style={styles.editorVoiceText}>发送原语音</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.editorSendBtn, !canSend && styles.editorSendBtnOff]}
+            onPress={sendText}
+            disabled={!canSend}
+          >
+            <Text style={[styles.editorSendText, !canSend && styles.editorSendTextOff]}>发送</Text>
+          </Pressable>
+        </View>
+      </View>
     </View>
   )
 }
@@ -491,12 +649,14 @@ function Waveform({
   color,
   volume,
   compact,
+  mini,
 }: {
   color: string
   volume: number
   compact?: boolean
+  mini?: boolean
 }) {
-  const count = compact ? 14 : 24
+  const count = mini ? 12 : compact ? 14 : 24
   const [tick, setTick] = useState(0)
   useEffect(() => {
     const id = setInterval(() => setTick(n => (n + 1) % 1000), 80)
@@ -504,17 +664,17 @@ function Waveform({
   }, [])
 
   return (
-    <View style={[styles.wave, compact && styles.waveCompact]}>
+    <View style={[styles.wave, compact && styles.waveCompact, mini && styles.waveMini]}>
       {Array.from({ length: count }, (_, i) => {
         const wave = Math.abs(Math.sin(tick * 0.45 + i * 0.62))
         const shape = 0.4 + 0.6 * Math.sin((i / Math.max(count - 1, 1)) * Math.PI)
-        const amp = (compact ? 4 : 6) + volume * (compact ? 7 : 12)
+        const amp = mini ? 2 + volume * 5 : (compact ? 4 : 6) + volume * (compact ? 7 : 12)
         return (
           <View
             key={i}
             style={{
-              width: 2,
-              height: 3 + amp * (0.35 + wave) * shape,
+              width: mini ? 1.5 : 2,
+              height: (mini ? 2 : 3) + amp * (0.35 + wave) * shape,
               borderRadius: 1,
               backgroundColor: color,
             }}
@@ -606,9 +766,11 @@ const styles = StyleSheet.create({
   },
   bubbleRow: {
     width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 22,
+    alignItems: 'flex-start',
+    justifyContent: 'flex-start',
+    paddingHorizontal: 18,
+    paddingRight: 16,
+    minHeight: 72,
   },
   bubbleFull: {
     width: '100%',
@@ -647,11 +809,115 @@ const styles = StyleSheet.create({
     height: 20,
     gap: 2,
   },
+  waveMini: {
+    height: 16,
+    gap: 2,
+  },
   caret: {
     width: 2.5,
     height: 24,
     borderRadius: 1,
     backgroundColor: '#17301C',
+  },
+  liveTextRow: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    paddingRight: 64,
+    minHeight: 28,
+  },
+  liveWave: {
+    position: 'absolute',
+    right: 14,
+    bottom: 10,
+  },
+  liveText: {
+    flexShrink: 1,
+    color: '#111',
+    fontSize: 18,
+    lineHeight: 26,
+    fontWeight: '500',
+  },
+  editor: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  editorClose: {
+    position: 'absolute',
+    left: 16,
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  editorDock: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    paddingHorizontal: 24,
+  },
+  editorBubbleWrap: {
+    alignSelf: 'stretch',
+    alignItems: 'flex-end',
+  },
+  editorBubble: {
+    width: '100%',
+    minHeight: 72,
+    borderRadius: 14,
+    backgroundColor: GREEN,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  editorInput: {
+    minHeight: 28,
+    maxHeight: 140,
+    padding: 0,
+    margin: 0,
+    color: '#111',
+    fontSize: 20,
+    lineHeight: 28,
+  },
+  editorActions: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 16,
+    marginTop: 48,
+  },
+  editorVoiceBtn: {
+    minWidth: 132,
+    height: 44,
+    paddingHorizontal: 18,
+    borderRadius: 22,
+    backgroundColor: '#6A6A6A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editorVoiceText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  editorSendBtn: {
+    minWidth: 108,
+    height: 44,
+    paddingHorizontal: 28,
+    borderRadius: 22,
+    backgroundColor: '#F4F4F4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editorSendBtnOff: {
+    backgroundColor: '#8A8A8A',
+  },
+  editorSendText: {
+    color: '#111',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  editorSendTextOff: {
+    color: '#E8E8E8',
   },
   bottom: {
     position: 'absolute',

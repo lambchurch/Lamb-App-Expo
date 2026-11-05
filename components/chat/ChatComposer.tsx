@@ -64,6 +64,7 @@ interface Props {
   onBlur?: () => void
   onSendPastedImage?: (image: ClipboardDraftImage) => void
   onSendVoice?: (voice: VoiceSendPayload) => void
+  onSendText?: (text: string) => void
 }
 
 const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
@@ -79,6 +80,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
     onBlur,
     onSendPastedImage,
     onSendVoice,
+    onSendText,
   },
   ref
 ) {
@@ -167,14 +169,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
 
   const { panHandlers: voicePanHandlers, holding: holdingVoice } = useVoiceHold({
     onSendVoice,
-    onVoiceText: text => {
-      const prev = valueRef.current
-      onChangeTextRef.current(prev ? `${prev}${text}` : text)
-      onVoicePress()
-      setTimeout(() => {
-        if (ref && typeof ref !== 'function') ref.current?.focus()
-      }, 220)
-    },
+    onSendText,
   })
 
   const stopListening = useCallback(() => {
