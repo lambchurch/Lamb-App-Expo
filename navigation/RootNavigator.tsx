@@ -1,12 +1,18 @@
 import { router, usePathname } from 'expo-router'
 import { Stack } from 'expo-router/stack'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import NavigationService from './NavigationService'
 
 import { useVerify } from '@/hooks'
+import {
+  getIncomingShare,
+  pullIncomingShare,
+  subscribeIncomingShare,
+  subscribeNativeShare,
+} from '@/utils/incomingShare'
 
 // 允许未登录访问的路由白名单
 const PUBLIC_ROUTES = [
@@ -26,10 +32,20 @@ const RootNavigator = () => {
   const isVerify = useVerify()
   const pathname = usePathname()
   const insets = useSafeAreaInsets()
+  const [shareTick, setShareTick] = useState(0)
 
   useEffect(() => {
     NavigationService.setCurrentPath(pathname)
   }, [pathname])
+
+  useEffect(() => subscribeIncomingShare(() => setShareTick(tick => tick + 1)), [])
+
+  useEffect(() => {
+    pullIncomingShare()
+    return subscribeNativeShare(() => {
+      pullIncomingShare()
+    })
+  }, [])
 
   // 路由守卫：检查登录状态
   useEffect(() => {
@@ -46,9 +62,16 @@ const RootNavigator = () => {
     }
 
     if (AUTH_LANDING_ROUTES.includes(pathname)) {
-      router.replace('/message')
+      router.replace(getIncomingShare().length ? '/shareToChat' : '/message')
     }
-  }, [isVerify, pathname])
+  }, [isVerify, pathname, shareTick])
+
+  useEffect(() => {
+    if (!isVerify || !pathname || !getIncomingShare().length) return
+    if (pathname.includes('shareToChat')) return
+    if (AUTH_LANDING_ROUTES.includes(pathname)) return
+    router.push('/shareToChat')
+  }, [isVerify, pathname, shareTick])
 
   return (
     <Stack

@@ -1,6 +1,6 @@
 import { Image } from 'expo-image'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   TouchableOpacity,
   View,
@@ -11,19 +11,28 @@ import {
 } from 'react-native'
 
 import { LoginBtn, HandleResponse } from '@/components'
+import { useUserInfo } from '@/hooks'
 import { usePostNewFriendsRequestMutation } from '@/services'
 import { screenOptionsHasTitleBack } from '@/utils'
 export default function addFriendDetail() {
   const router = useRouter()
+  const { userInfo } = useUserInfo()
   const { id, displayName, avatar, returnGroupId, returnGroupName, returnGroupAvatar } =
     useLocalSearchParams()
   const groupReturnId = String(Array.isArray(returnGroupId) ? returnGroupId[0] : returnGroupId || '')
-  const [remark, setRemark] = useState('')
+  const myName = userInfo?.displayName || userInfo?.nickname || ''
+  const [remark, setRemark] = useState(myName ? `你好，我是${myName}` : '')
+  const [remarkEdited, setRemarkEdited] = useState(false)
+
+  useEffect(() => {
+    if (!remarkEdited && myName) setRemark(`你好，我是${myName}`)
+  }, [myName, remarkEdited])
   console.log('id', id, 'displayName', displayName, avatar)
   const [postNewfriends, { data, isSuccess, isError, isLoading, error }] =
     usePostNewFriendsRequestMutation()
 
   const remarkChange = value => {
+    setRemarkEdited(true)
     setRemark(value)
   }
   const submit = () => {
