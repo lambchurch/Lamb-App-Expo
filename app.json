@@ -128,7 +128,22 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "bce22f83-cfdd-4ee0-bc1f-796e72a9fc83"
+        "projectId": "bce22f83-cfdd-4ee0-bc1f-796e72a9fc83",
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ShareExtension",
+                  "bundleIdentifier": "com.psyche2024.connect.ShareExtension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": ["group.com.psyche2024.connect"]
+                  }
+                }
+              ]
+            }
+          }
+        }
       },
       "apiBaseUrl": "https://ark-im.dev.psyche2024.com",
       "wsUrl": "wss://ark-im.dev.psyche2024.com",
