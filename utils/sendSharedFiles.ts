@@ -6,8 +6,14 @@ import type { SharedFile } from './incomingShare'
 
 import { uploadFileWithProgress } from '@/services/file.service'
 import { addMessage, updateMessage } from '@/store/slices/messages.slice'
-import { encodeMediaExtra, type DestinationType, type WSMessage } from '@/types/message'
+import {
+  encodeMediaExtra,
+  encodeVideoExtra,
+  type DestinationType,
+  type WSMessage,
+} from '@/types/message'
 import { prepareChatMedia } from '@/utils/compressChatMedia'
+import { createVideoThumbnail, uploadVideoCover } from '@/utils/videoThumbnail'
 
 type Kind = 'image' | 'video' | 'file'
 
@@ -271,16 +277,26 @@ async function sendMedia({
     addMessage({ ...placeholder, currentUserId, name: target.name, avatar: target.avatar })
   )
 
-  const prepared = await prepareMedia(file, kind)
+  const [prepared, cover] = await Promise.all([
+    prepareMedia(file, kind),
+    kind === 'video' ? createVideoThumbnail(uri) : Promise.resolve(null),
+  ])
   const uploadName = prepared.name
   const preparedType = uploadName.split('.').pop() || mediaType
-  const extra = kind === 'image' ? encodeMediaExtra(prepared.width, prepared.height) : undefined
+  const coverSize = {
+    width: cover?.width || prepared.width,
+    height: cover?.height || prepared.height,
+  }
+  const localExtra =
+    kind === 'image'
+      ? encodeMediaExtra(prepared.width, prepared.height)
+      : encodeVideoExtra(coverSize.width, coverSize.height, cover?.uri)
   const patchBase = { id, dtype, destination, source: currentUserId }
   dispatch(
     updateMessage({
       ...patchBase,
       patch: {
-        extra,
+        extra: localExtra,
         media: {
           thumbnail: prepared.uri,
           hd: prepared.uri,
@@ -291,6 +307,19 @@ async function sendMedia({
       },
     })
   )
+
+  const coverUpload =
+    kind === 'video' && cover
+      ? uploadVideoCover(cover, {
+          token,
+          createShareFile,
+          getSharedFile,
+          shareBody: fileId =>
+            dtype === 'group'
+              ? { fileId, groupId: destination }
+              : { fileId, receiverId: destination },
+        })
+      : Promise.resolve(undefined)
 
   let lastProgress = -1
   const uploadResult: any = await uploadFileWithProgress({
@@ -313,6 +342,15 @@ async function sendMedia({
   )
   const fileUrl: string = fileData.url
   const nextType = fileData.name?.split('.').pop() || preparedType
+  const coverUrl = await coverUpload
+  const extra =
+    kind === 'image'
+      ? encodeMediaExtra(prepared.width, prepared.height)
+      : encodeVideoExtra(coverSize.width, coverSize.height, coverUrl)
+  const shownExtra =
+    kind === 'video'
+      ? encodeVideoExtra(coverSize.width, coverSize.height, coverUrl || cover?.uri)
+      : extra
   const media = {
     thumbnail: fileUrl,
     hd: fileUrl,
@@ -323,7 +361,7 @@ async function sendMedia({
   dispatch(
     updateMessage({
       ...patchBase,
-      patch: { uploadStatus: 'done', uploadProgress: 100, extra, media },
+      patch: { uploadStatus: 'done', uploadProgress: 100, extra: shownExtra, media },
     })
   )
   sendMessage({

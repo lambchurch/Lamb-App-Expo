@@ -336,7 +336,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
               multiline
               maxLength={500}
               returnKeyType="send"
-              blurOnSubmit
+              submitBehavior="submit"
               onSubmitEditing={onSend}
               textAlignVertical={visibleHeight > MIN_BOX_HEIGHT + 1 ? 'top' : 'center'}
               scrollEnabled={showExpand}

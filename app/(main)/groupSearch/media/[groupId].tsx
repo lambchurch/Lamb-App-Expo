@@ -8,7 +8,7 @@ import Icons from '@/components/common/Icons'
 import { useAppSelector } from '@/hooks'
 import { searchChatMessages } from '@/services/chat-db'
 import { getChatKey } from '@/services/chat-key'
-import { WSMessage } from '@/types/message'
+import { WSMessage, parseVideoCover } from '@/types/message'
 import { screenOptionsHasTitleBack } from '@/utils'
 
 const GAP = 2
@@ -26,6 +26,7 @@ function isVideo(message: WSMessage) {
 function thumbUri(message: WSMessage) {
   const media = message.media
   if (!media) return ''
+  if (isVideo(message)) return parseVideoCover(message.extra) || ''
   return media.thumbnail || media.hd || media.original || ''
 }
 

@@ -65,6 +65,33 @@ export function encodeMediaExtra(width?: number, height?: number): string | unde
   return JSON.stringify({ width: Math.round(width), height: Math.round(height) })
 }
 
+/** 视频消息的 extra：宽高用于气泡比例，thumbnail 是封面图地址。 */
+export function encodeVideoExtra(
+  width?: number,
+  height?: number,
+  thumbnail?: string
+): string | undefined {
+  const payload: Record<string, number | string> = {}
+  if (width && height && width > 0 && height > 0) {
+    payload.width = Math.round(width)
+    payload.height = Math.round(height)
+  }
+  if (thumbnail) payload.thumbnail = thumbnail
+  if (!Object.keys(payload).length) return undefined
+  return JSON.stringify(payload)
+}
+
+export function parseVideoCover(extra?: string): string | undefined {
+  if (!extra) return undefined
+  try {
+    const parsed = JSON.parse(extra)
+    const url = parsed?.thumbnail ?? parsed?.cover
+    return typeof url === 'string' && url.trim() ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function parseMediaExtra(extra?: string): { width: number; height: number } | null {
   if (!extra) return null
   try {

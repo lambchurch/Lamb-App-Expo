@@ -5,13 +5,7 @@ import { useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { Text, View, ScrollView } from 'react-native'
 
-import {
-  LoginBtn,
-  HandleResponse,
-  TextField,
-  PhoneInputField,
-  CheckBoxField,
-} from '@/components'
+import { LoginBtn, HandleResponse, TextField, PhoneInputField, CheckBoxField } from '@/components'
 import { useAppDispatch } from '@/hooks'
 import { useCreateUserMutation, useLoginMutation, userApiSlice } from '@/services'
 import { userLogin } from '@/store'
@@ -37,7 +31,7 @@ export default function RegisterScreen() {
     resolver: yupResolver(registerSchema),
     defaultValues: {
       userName: '',
-      cellPhone: '18878671234',
+      cellPhone: '',
       vcode: '847694',
       displayName: '',
       // pwd: '123456',
@@ -100,7 +94,13 @@ export default function RegisterScreen() {
           onSuccess={onSuccess}
         />
       )}
-      <ScrollView className="h-[100%]  bg-white pt-5 pb-10">
+      <ScrollView
+        className="h-[100%] bg-white pt-5 pb-10"
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
+      >
         <View className="w-[100vw] px-8  space-y-5">
           <Text className="text-3xl text-center font-semibold">账号注册</Text>
           <View className="space-y-2 -mb-10">

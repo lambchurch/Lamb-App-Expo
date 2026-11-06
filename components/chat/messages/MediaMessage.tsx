@@ -31,7 +31,7 @@ import Svg, { Circle } from 'react-native-svg'
 
 import Icons from '@/components/common/Icons'
 import { useAppSelector } from '@/hooks/useRedux'
-import { MediaContent, WSMessage, parseMediaExtra } from '@/types/message'
+import { MediaContent, WSMessage, parseMediaExtra, parseVideoCover } from '@/types/message'
 import { copyChatImageToClipboard } from '@/utils/clipboardImage'
 
 interface Props {
@@ -54,8 +54,7 @@ const MAX_THUMB_WIDTH = 200
 const MAX_THUMB_HEIGHT = 240
 const DEFAULT_THUMB = { width: 200, height: 150 }
 
-function mediaThumbSize(message: WSMessage, isVideo: boolean) {
-  if (isVideo) return DEFAULT_THUMB
+function mediaThumbSize(message: WSMessage) {
   const size = parseMediaExtra(message.extra)
   if (!size) return DEFAULT_THUMB
   const ratio = Math.min(MAX_THUMB_WIDTH / size.width, MAX_THUMB_HEIGHT / size.height)
@@ -305,6 +304,34 @@ async function resolvePlayableUri(
   return result.uri
 }
 
+async function ensureLocalVideoFile(
+  url: string,
+  mediaType?: string,
+  headers?: Record<string, string>
+) {
+  if (HLS_URL_RE.test(url)) throw new Error('这个视频无法保存到相册')
+  if (url.startsWith('file:')) return url
+  if (!FileSystem.cacheDirectory) throw new Error('本地缓存不可用')
+
+  const ext = isVideoExt(mediaType) ? normalizeExt(mediaType) : 'mp4'
+  const dir = `${FileSystem.cacheDirectory}chat-saves/`
+  await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined)
+  const id = url.split('/').filter(Boolean).pop()?.split('?')[0] || `video-${Date.now()}`
+  const safe = id.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80)
+  const dest = /\.(mp4|mov|m4v)$/i.test(safe) ? `${dir}${safe}` : `${dir}${safe}.${ext}`
+  const existing = await FileSystem.getInfoAsync(dest)
+  if (existing.exists && 'size' in existing && (existing.size ?? 0) > 2048) return dest
+
+  const result = await FileSystem.downloadAsync(url, dest, { headers: headers ?? {} })
+  if (result.status < 200 || result.status >= 300) {
+    await FileSystem.deleteAsync(dest, { idempotent: true })
+    throw new Error(
+      result.status === 401 || result.status === 403 ? '登录已过期，无法保存' : '视频下载失败'
+    )
+  }
+  return result.uri
+}
+
 /** 先解析 URI，再创建 player，避免 Android ExoPlayer Surface 在 Released 态被 setSurface。 */
 function PreparedVideoView({
   uri,
@@ -375,9 +402,49 @@ function VideoPreview({
   headers?: Record<string, string>
   onClose: () => void
 }) {
+  const insets = useSafeAreaInsets()
   const [playUri, setPlayUri] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [hint, setHint] = useState('')
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const showHint = useCallback((text: string) => {
+    if (hintTimer.current) clearTimeout(hintTimer.current)
+    setHint(text)
+    hintTimer.current = setTimeout(() => setHint(''), 1600)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (hintTimer.current) clearTimeout(hintTimer.current)
+    }
+  }, [])
+
+  const saveToAlbum = useCallback(async () => {
+    if (saving || !url) return
+    setSaving(true)
+    try {
+      const permission = await requestPermissionsAsync(true)
+      if (!permission.granted) {
+        showHint('请允许保存视频到相册')
+        return
+      }
+      const localUri = await ensureLocalVideoFile(url, mediaType, headers)
+      await Asset.create(localUri)
+      showHint('已保存')
+    } catch (err: any) {
+      const message = String(err?.message || '')
+      showHint(
+        /3302|PHPhotosErrorDomain/.test(message)
+          ? '系统相册无法保存这个视频'
+          : message || '保存失败'
+      )
+    } finally {
+      setSaving(false)
+    }
+  }, [headers, mediaType, saving, showHint, url])
 
   useEffect(() => {
     let cancelled = false
@@ -425,8 +492,26 @@ function VideoPreview({
           <ActivityIndicator color="#fff" size="large" style={styles.posterSpinner} />
         ) : null}
         {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+        {hint ? (
+          <View style={styles.saveHint} pointerEvents="none">
+            <Text style={styles.saveHintText}>{hint}</Text>
+          </View>
+        ) : null}
         <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
           <Icons.Ionicons name="close" size={28} color="#fff" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.saveBtn, { bottom: Math.max(insets.bottom, 16) + 12 }]}
+          onPress={saveToAlbum}
+          activeOpacity={0.7}
+          hitSlop={12}
+          disabled={saving}
+        >
+          {saving ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <Icons.Ionicons name="download-outline" size={28} color="#fff" />
+          )}
         </TouchableOpacity>
       </View>
     </Modal>
@@ -750,10 +835,11 @@ export default function MediaMessage({ message, onLongPress, allMessages }: Prop
   }, [allMessages, message])
   if (!media) return null
 
-  const { width, height } = mediaThumbSize(message, isVideo)
+  const { width, height } = mediaThumbSize(message)
   const playUrl = firstMediaUrl(media, true)
   const thumbUrl = firstMediaUrl(media)
-  const coverUri = !isVideo || isImageUrl(thumbUrl) ? thumbUrl || null : null
+  const coverFromExtra = isVideo ? parseVideoCover(message.extra) : undefined
+  const coverUri = coverFromExtra || (!isVideo || isImageUrl(thumbUrl) ? thumbUrl || null : null)
   const failed = message.uploadStatus === 'failed'
   const imageHeaders = isLocalUri(coverUri) ? undefined : headers
   const previewImages =

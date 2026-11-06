@@ -36,12 +36,13 @@ import {
   loadMessagesAround,
   loadOlderMessages,
 } from '@/store/slices/messages.slice'
-import { WSMessage, SendMessagePayload, encodeMediaExtra } from '@/types/message'
+import { WSMessage, SendMessagePayload, encodeMediaExtra, encodeVideoExtra } from '@/types/message'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 import { chatCameraPickerOptions, chatLibraryPickerOptions } from '@/utils/chatMediaPicker'
 import { toPickedImage } from '@/utils/clipboardImage'
 import { prepareChatMedia, yieldToUI } from '@/utils/compressChatMedia'
 import { friendParty } from '@/utils/friendParty'
+import { createVideoThumbnail, uploadVideoCover } from '@/utils/videoThumbnail'
 
 import 'react-native-get-random-values'
 import * as DocumentPicker from 'expo-document-picker'
@@ -419,21 +420,28 @@ export default function GroupChatScreen() {
         }
         let lastProgress = -1
         try {
-          const prepared = await prepareChatMedia(item.asset)
+          const [prepared, cover] = await Promise.all([
+            prepareChatMedia(item.asset),
+            item.messageType === 'video' ? createVideoThumbnail(item.uri) : Promise.resolve(null),
+          ])
           const uploadUri = prepared.uri
           const uploadName = prepared.name
           const uploadMime = prepared.mimeType
           const preparedMediaType = uploadName.split('.').pop() || item.mediaType
-          const extra =
+          const coverSize = {
+            width: cover?.width || prepared.width,
+            height: cover?.height || prepared.height,
+          }
+          const localExtra =
             item.messageType === 'image'
               ? encodeMediaExtra(prepared.width, prepared.height)
-              : undefined
+              : encodeVideoExtra(coverSize.width, coverSize.height, cover?.uri)
 
           dispatch(
             updateMessage({
               ...patchBase,
               patch: {
-                extra,
+                extra: localExtra,
                 media: {
                   thumbnail: uploadUri,
                   hd: uploadUri,
@@ -444,6 +452,16 @@ export default function GroupChatScreen() {
               },
             })
           )
+
+          const coverUpload =
+            item.messageType === 'video' && cover
+              ? uploadVideoCover(cover, {
+                  token,
+                  createShareFile,
+                  getSharedFile,
+                  shareBody: fileId => ({ fileId, groupId }),
+                })
+              : Promise.resolve(undefined)
 
           const uploadResult = await uploadFileWithProgress({
             file: { uri: uploadUri, name: uploadName, type: uploadMime } as any,
@@ -472,6 +490,15 @@ export default function GroupChatScreen() {
           const fileUrl: string = fileDataResult.data.data.url
           const mediaType = fileDataResult.data.data.name?.split('.').pop() || preparedMediaType
           const thumbnail = fileUrl
+          const coverUrl = await coverUpload
+          const extra =
+            item.messageType === 'image'
+              ? encodeMediaExtra(prepared.width, prepared.height)
+              : encodeVideoExtra(coverSize.width, coverSize.height, coverUrl)
+          const shownExtra =
+            item.messageType === 'video'
+              ? encodeVideoExtra(coverSize.width, coverSize.height, coverUrl || cover?.uri)
+              : extra
 
           dispatch(
             updateMessage({
@@ -479,7 +506,7 @@ export default function GroupChatScreen() {
               patch: {
                 uploadStatus: 'done',
                 uploadProgress: 100,
-                extra,
+                extra: shownExtra,
                 media: {
                   thumbnail,
                   hd: fileUrl,
@@ -1060,6 +1087,7 @@ export default function GroupChatScreen() {
               onScrollBeginDrag={() => {
                 userDraggedRef.current = true
                 pinKeyboardRef.current = false
+                inputRef.current?.blur()
               }}
               onStartReached={() => {
                 if (blockHistoryRef.current || !userDraggedRef.current || !nearTopRef.current)
