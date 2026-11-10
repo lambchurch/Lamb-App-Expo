@@ -13,6 +13,7 @@ import {
   type WSMessage,
 } from '@/types/message'
 import { prepareChatMedia } from '@/utils/compressChatMedia'
+import { mediaKindFromFileName } from '@/utils/mediaFileKind'
 import { createVideoThumbnail, uploadVideoCover } from '@/utils/videoThumbnail'
 
 type Kind = 'image' | 'video' | 'file'
@@ -35,9 +36,6 @@ type SendDeps = {
   getSharedFile: (arg: { sharedId: string }) => Promise<{ data?: { data?: any } }>
 }
 
-const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif']
-const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'webm']
-
 function fileUri(uri: string) {
   if (!uri || uri.includes('://')) return uri
   return `file://${uri}`
@@ -47,10 +45,7 @@ function kindOf(file: SharedFile): Kind {
   const mime = file.mime.toLowerCase()
   if (mime.startsWith('image/')) return 'image'
   if (mime.startsWith('video/')) return 'video'
-  const ext = file.name.split('.').pop()?.toLowerCase() || ''
-  if (IMAGE_EXT.includes(ext)) return 'image'
-  if (VIDEO_EXT.includes(ext)) return 'video'
-  return 'file'
+  return mediaKindFromFileName(file.name) || 'file'
 }
 
 async function prepareMedia(file: SharedFile, kind: 'image' | 'video') {

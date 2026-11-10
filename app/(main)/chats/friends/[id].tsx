@@ -39,6 +39,7 @@ import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 import { chatCameraPickerOptions, chatLibraryPickerOptions } from '@/utils/chatMediaPicker'
 import { toPickedImage } from '@/utils/clipboardImage'
 import { prepareChatMedia, yieldToUI } from '@/utils/compressChatMedia'
+import { documentToMediaAsset, mediaKindFromFileName } from '@/utils/mediaFileKind'
 import { createVideoThumbnail, uploadVideoCover } from '@/utils/videoThumbnail'
 
 import 'react-native-get-random-values'
@@ -476,8 +477,8 @@ export default function ChatScreen() {
   }, [sendPickedMedia])
 
   /**
-   * 选择并发送文件
-   * 流程：系统文件选择 → 乐观插入 → uploadFile → share → 发送 ctype:file
+   * 选择并发送文件。
+   * 图片、视频后缀走已有的媒体消息；其余仍是文件消息。
    */
   const handleFiles = useCallback(async () => {
     const result = await DocumentPicker.getDocumentAsync({
@@ -493,13 +494,39 @@ export default function ChatScreen() {
     }
 
     const quoteId = quotedMessage?.id
-    if (quoteId) setQuotedMessage(null)
+    const mediaAssets: ImagePicker.ImagePickerAsset[] = []
+    const fileAssets: DocumentPicker.DocumentPickerAsset[] = []
+    result.assets.forEach(asset => {
+      const name = resolvePickedFileName(asset)
+      const kind = mediaKindFromFileName(name)
+      if (!kind) {
+        fileAssets.push(asset)
+        return
+      }
+      mediaAssets.push(
+        documentToMediaAsset({
+          uri: asset.uri,
+          name,
+          mimeType: asset.mimeType,
+          size: asset.size,
+          kind,
+        })
+      )
+    })
 
-    const pending = result.assets.map((asset, index) => {
+    if (mediaAssets.length) {
+      await sendPickedMedia(mediaAssets)
+    } else if (quoteId) {
+      setQuotedMessage(null)
+    }
+
+    if (!fileAssets.length) return
+
+    const pending = fileAssets.map((asset, index) => {
       const name = resolvePickedFileName(asset)
       const size = asset.size ?? 0
       const id = uuidv4()
-      const itemQuoteId = index === 0 ? quoteId : undefined
+      const itemQuoteId = mediaAssets.length === 0 && index === 0 ? quoteId : undefined
       const placeholder: WSMessage = {
         id,
         createdAt: Math.floor(Date.now() / 1000),
@@ -613,6 +640,7 @@ export default function ChatScreen() {
     createShareFile,
     getSharedFile,
     quotedMessage,
+    sendPickedMedia,
   ])
 
   const sendPastedImage = useCallback(
