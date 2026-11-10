@@ -338,7 +338,7 @@ export const loadChatHistory = createAsyncThunk(
   'messages/loadChatHistory',
   async (chatKey: string) => ({
     chatKey,
-    messages: await listMessages(chatKey, { limit: 50 }),
+    messages: await listMessages(chatKey),
   })
 )
 
@@ -346,7 +346,7 @@ export const loadOlderMessages = createAsyncThunk(
   'messages/loadOlderMessages',
   async ({ chatKey, before }: { chatKey: string; before: number }) => ({
     chatKey,
-    messages: await listMessages(chatKey, { limit: 50, before }),
+    messages: await listMessages(chatKey, { before }),
   })
 )
 

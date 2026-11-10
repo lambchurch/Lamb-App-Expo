@@ -396,29 +396,24 @@ export async function listChatMessageTimes(chatKey: string): Promise<number[]> {
 
 export async function listMessages(
   chatKey: string,
-  options: { limit?: number; before?: number } = {}
+  options: { before?: number } = {}
 ): Promise<WSMessage[]> {
   const db = await getChatDatabase()
-  const limit = options.limit ?? 50
   const rows = options.before
     ? await db.getAllAsync<MessageRow>(
         `SELECT * FROM messages
          WHERE chat_key = ? AND created_at < ?
-         ORDER BY created_at DESC
-         LIMIT ?`,
+         ORDER BY created_at ASC`,
         chatKey,
-        options.before,
-        limit
+        options.before
       )
     : await db.getAllAsync<MessageRow>(
         `SELECT * FROM messages
          WHERE chat_key = ?
-         ORDER BY created_at DESC
-         LIMIT ?`,
-        chatKey,
-        limit
+         ORDER BY created_at ASC`,
+        chatKey
       )
-  return rows.reverse().map(rowToMessage)
+  return rows.map(rowToMessage)
 }
 
 export async function getMessage(id: string): Promise<WSMessage | null> {

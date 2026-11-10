@@ -148,7 +148,6 @@ export default function ChatScreen() {
   const pinKeyboardRef = useRef(false)
   const userDraggedRef = useRef(false)
   const offsetRef = useRef(0)
-  const nearTopRef = useRef(false)
   const blockHistoryRef = useRef(false)
 
   useEffect(() => {
@@ -217,6 +216,12 @@ export default function ChatScreen() {
     }
   }, [lastMessageId])
 
+  useEffect(() => {
+    if (!messages.length || userDraggedRef.current || blockHistoryRef.current) return
+    if (!stickToBottomRef.current) return
+    flashListRef.current?.scrollToEnd({ animated: false })
+  }, [messages.length])
+
   const handleQuote = useCallback((message: WSMessage) => {
     setQuotedMessage(message)
     setShowKeyboard(true)
@@ -244,12 +249,8 @@ export default function ChatScreen() {
     if (!chatKey || !messages.length || loadingMoreRef.current || !hasMoreRef.current) return
     loadingMoreRef.current = true
     try {
-      const result = (await dispatch(
-        loadOlderMessages({ chatKey, before: messages[0].createdAt })
-      ).unwrap()) as { messages: WSMessage[] }
-      if (!result.messages.length || result.messages.length < 50) {
-        hasMoreRef.current = false
-      }
+      await dispatch(loadOlderMessages({ chatKey, before: messages[0].createdAt })).unwrap()
+      hasMoreRef.current = false
     } finally {
       loadingMoreRef.current = false
     }
@@ -1004,7 +1005,6 @@ export default function ChatScreen() {
               onScroll={event => {
                 const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
                 offsetRef.current = contentOffset.y
-                nearTopRef.current = contentOffset.y < 80
                 if (!userDraggedRef.current || blockHistoryRef.current) return
                 if (pinKeyboardRef.current) {
                   stickToBottomRef.current = true
@@ -1021,8 +1021,7 @@ export default function ChatScreen() {
                 inputRef.current?.blur()
               }}
               onStartReached={() => {
-                if (blockHistoryRef.current || !userDraggedRef.current || !nearTopRef.current)
-                  return
+                if (blockHistoryRef.current) return
                 handleLoadOlder()
               }}
               onStartReachedThreshold={0.1}

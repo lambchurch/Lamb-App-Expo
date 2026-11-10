@@ -139,7 +139,6 @@ export default function GroupChatScreen() {
   const pinKeyboardRef = useRef(false)
   const userDraggedRef = useRef(false)
   const offsetRef = useRef(0)
-  const nearTopRef = useRef(false)
   const blockHistoryRef = useRef(false)
   const pendingFocusId = useRef('')
   const consumedFocusId = useRef('')
@@ -252,6 +251,13 @@ export default function GroupChatScreen() {
     }
   }, [focusMessageId, lastMessageId])
 
+  useEffect(() => {
+    if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) return
+    if (!messages.length || userDraggedRef.current || blockHistoryRef.current) return
+    if (!stickToBottomRef.current) return
+    flashListRef.current?.scrollToEnd({ animated: false })
+  }, [focusMessageId, messages.length])
+
   const holdScrollPosition = useCallback(() => {
     blockHistoryRef.current = true
     const offset = offsetRef.current
@@ -308,12 +314,8 @@ export default function GroupChatScreen() {
     if (!chatKey || !messages.length || loadingMoreRef.current || !hasMoreRef.current) return
     loadingMoreRef.current = true
     try {
-      const result = (await dispatch(
-        loadOlderMessages({ chatKey, before: messages[0].createdAt })
-      ).unwrap()) as { messages: WSMessage[] }
-      if (!result.messages.length || result.messages.length < 50) {
-        hasMoreRef.current = false
-      }
+      await dispatch(loadOlderMessages({ chatKey, before: messages[0].createdAt })).unwrap()
+      hasMoreRef.current = false
     } finally {
       loadingMoreRef.current = false
     }
@@ -1101,7 +1103,6 @@ export default function GroupChatScreen() {
               onScroll={event => {
                 const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
                 offsetRef.current = contentOffset.y
-                nearTopRef.current = contentOffset.y < 80
                 if (!userDraggedRef.current || blockHistoryRef.current) return
                 if (pinKeyboardRef.current) {
                   stickToBottomRef.current = true
@@ -1118,8 +1119,7 @@ export default function GroupChatScreen() {
                 inputRef.current?.blur()
               }}
               onStartReached={() => {
-                if (blockHistoryRef.current || !userDraggedRef.current || !nearTopRef.current)
-                  return
+                if (blockHistoryRef.current) return
                 handleLoadOlder()
               }}
               onStartReachedThreshold={0.1}
