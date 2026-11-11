@@ -23,7 +23,7 @@ import { getChatDatabaseGeneration } from '@/services/db'
 import { friendsApiSlice } from '@/services/friends.service'
 import { groupApiSlice } from '@/services/group.service'
 import { userApiSlice } from '@/services/user.service'
-import { WSMessage } from '@/types/message'
+import { WSMessage, mergeWsMessage } from '@/types/message'
 import { friendParty } from '@/utils/friendParty'
 
 export type UpdateMessagePayload = {
@@ -131,10 +131,24 @@ function mergeSyncedMessages(state: MessagesState, incoming?: WSMessage[]) {
   grouped.forEach((msgs, chatKey) => {
     const existing = state.conversations[chatKey]
     if (!existing) return
-    const ids = new Set(existing.map(m => m.id))
-    const extra = msgs.filter(m => m.id && !ids.has(m.id))
-    if (!extra.length) return
-    state.conversations[chatKey] = [...existing, ...extra].sort((a, b) => a.createdAt - b.createdAt)
+    const next = existing.slice()
+    let changed = false
+    msgs.forEach(message => {
+      if (!message.id) return
+      const idx = next.findIndex(item => item.id === message.id)
+      if (idx === -1) {
+        next.push(message)
+        changed = true
+        return
+      }
+      const merged = mergeWsMessage(next[idx], message)
+      if (merged !== next[idx]) {
+        next[idx] = merged
+        changed = true
+      }
+    })
+    if (!changed) return
+    state.conversations[chatKey] = next.sort((a, b) => a.createdAt - b.createdAt)
   })
 }
 
@@ -513,9 +527,13 @@ const messagesSlice = createSlice({
       if (!state.conversations[chatKey]) {
         state.conversations[chatKey] = []
       }
-      const exists = state.conversations[chatKey].some(m => m.id === msg.id)
-      if (!exists) {
-        state.conversations[chatKey].push(msg)
+      const list = state.conversations[chatKey]
+      const idx = list.findIndex(item => item.id === msg.id)
+      if (idx === -1) {
+        list.push(msg)
+      } else {
+        const merged = mergeWsMessage(list[idx], msg)
+        if (merged !== list[idx]) list[idx] = merged
       }
     },
     setMessages: (state, action: PayloadAction<{ chatKey: string; messages: WSMessage[] }>) => {

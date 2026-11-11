@@ -1,11 +1,17 @@
+import { textMessageBody } from '@/services/text-cipher'
+
 // 消息内容类型
 export type ContentType = 'text' | 'voice' | 'media' | 'file' | 'link'
 export type DestinationType = 'member' | 'group'
-
 // 各内容载体
 export interface TextContent {
+  /** 上一条 signature 解密后的内容；没有 signature 时是输入框原文 */
   content: string
   mentioned?: string
+  /** 只在下发消息里有，发送时不带 */
+  signature?: string
+  /** 输入框原文的密文。为空时界面展示 content */
+  hash?: string
 }
 
 export interface VoiceContent {
@@ -112,8 +118,30 @@ export function parseMediaExtra(extra?: string): { width: number; height: number
   return null
 }
 
+/** 同一条消息再次到达时，补上下发的 signature / hash，不把已有密文清掉。 */
+export function mergeWsMessage(current: WSMessage, incoming: WSMessage): WSMessage {
+  if (!incoming.text) return current
+  const content = incoming.text.content || current.text?.content || ''
+  const hash = incoming.text.hash || current.text?.hash || ''
+  const signature = incoming.text.signature || current.text?.signature || ''
+  const mentioned = incoming.text.mentioned || current.text?.mentioned
+  if (
+    content === (current.text?.content || '') &&
+    hash === (current.text?.hash || '') &&
+    signature === (current.text?.signature || '') &&
+    (mentioned || '') === (current.text?.mentioned || '')
+  ) {
+    return current
+  }
+  const text: TextContent = { content }
+  if (hash) text.hash = hash
+  if (signature) text.signature = signature
+  if (mentioned) text.mentioned = mentioned
+  return { ...current, text }
+}
+
 export function getMessagePreview(message: WSMessage): string {
-  if (message.ctype === 'text') return message.text?.content?.trim() || '[文本]'
+  if (message.ctype === 'text') return textMessageBody(message.text).trim() || '[文本]'
   if (message.ctype === 'voice') return '[语音]'
   if (message.ctype === 'link') return message.link?.title || '[链接]'
   if (message.ctype === 'file') return message.file?.name ? `[文件] ${message.file.name}` : '[文件]'

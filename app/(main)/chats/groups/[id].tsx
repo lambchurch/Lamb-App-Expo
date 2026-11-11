@@ -43,6 +43,7 @@ import { toPickedImage } from '@/utils/clipboardImage'
 import { prepareChatMedia, yieldToUI } from '@/utils/compressChatMedia'
 import { friendParty } from '@/utils/friendParty'
 import { documentToMediaAsset, mediaKindFromFileName } from '@/utils/mediaFileKind'
+import { buildOutgoingText } from '@/utils/outgoingText'
 import { createVideoThumbnail, uploadVideoCover } from '@/utils/videoThumbnail'
 
 import 'react-native-get-random-values'
@@ -776,7 +777,7 @@ export default function GroupChatScreen() {
       source: currentUserId,
       dtype: 'group',
       ctype: 'text',
-      text: { content: inputText.trim() },
+      text: buildOutgoingText(messages, inputText.trim()),
       id: uuidv4(),
       ...(quotedMessage?.id ? { quoteId: quotedMessage.id } : {}),
     }
@@ -805,6 +806,7 @@ export default function GroupChatScreen() {
     sendMessage,
     quotedMessage,
     clearDraft,
+    messages,
   ])
 
   const handleSendText = useCallback(
@@ -820,7 +822,7 @@ export default function GroupChatScreen() {
         source: currentUserId,
         dtype: 'group',
         ctype: 'text',
-        text: { content: text },
+        text: buildOutgoingText(messages, text),
         id: uuidv4(),
         ...(quotedMessage?.id ? { quoteId: quotedMessage.id } : {}),
       }
@@ -836,7 +838,7 @@ export default function GroupChatScreen() {
         flashListRef.current?.scrollToEnd({ animated: true })
       }, 100)
     },
-    [isConnected, groupId, currentUserId, dispatch, sendMessage, quotedMessage]
+    [isConnected, groupId, currentUserId, dispatch, sendMessage, quotedMessage, messages]
   )
 
   const handleSendVoice = useCallback(

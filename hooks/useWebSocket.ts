@@ -7,6 +7,7 @@ import { useGetFriendsListQuery, useGetGroupListQuery, useGetUserInfoQuery } fro
 import { getLatestMessageId } from '@/services/chat-db'
 import { switchChatDatabase } from '@/services/db'
 import { useGetMessageHistoryQuery } from '@/services/message.service'
+import { loadOrgAesKey } from '@/services/org-aes-key'
 import WebSocketService from '@/services/websocket.service'
 import { userLogout } from '@/store'
 import {
@@ -53,6 +54,7 @@ export function useWebSocketGateway() {
     ;(async () => {
       try {
         await switchChatDatabase(currentUserId)
+        await loadOrgAesKey(String(currentUserId))
         const id = await getLatestMessageId()
         if (!cancelled) setFromId(id)
       } catch {

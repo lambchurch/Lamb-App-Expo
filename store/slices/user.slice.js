@@ -3,6 +3,7 @@ import { createAsyncThunk, createSlice } from '@reduxjs/toolkit'
 import { clearToken, getToken, migratePersistedToken, setToken } from '@/services/auth-token'
 import { closeChatDatabase } from '@/services/db'
 import { unbindGetuiDeviceOnManualLogout } from '@/services/getui'
+import { clearOrgAesKey } from '@/services/org-aes-key'
 
 const initialState = {
   token: '',
@@ -22,6 +23,11 @@ export const userLogout = createAsyncThunk('user/logout', async payload => {
     }
   }
   await clearToken()
+  try {
+    await clearOrgAesKey()
+  } catch {
+    // 密钥删除失败仍继续登出
+  }
   try {
     await closeChatDatabase()
   } catch {

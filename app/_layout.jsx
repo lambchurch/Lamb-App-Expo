@@ -8,6 +8,7 @@ import { PersistGate } from 'redux-persist/integration/react'
 
 import { VoiceOverlayHost } from '@/components/chat/VoiceRecordOverlay'
 import { useGetuiPush } from '@/hooks/useGetuiPush'
+import { useOrgAesKey } from '@/hooks/useOrgAesKey'
 import { useWebSocketGateway } from '@/hooks/useWebSocket'
 import RootNavigator from '@/navigation/RootNavigator'
 import { hydrateAuthToken, store } from '@/store'
@@ -16,6 +17,11 @@ const persistor = persistStore(store)
 
 function WebSocketGateway() {
   useWebSocketGateway()
+  return null
+}
+
+function OrgKeyGateway() {
+  useOrgAesKey()
   return null
 }
 
@@ -53,6 +59,7 @@ export default function RootLayout() {
           <GestureHandlerRootView style={{ flex: 1 }}>
             <SafeAreaProvider>
               <WebSocketGateway />
+              <OrgKeyGateway />
               <PushGateway />
               <RootNavigator />
               <VoiceOverlayHost />

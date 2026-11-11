@@ -6,6 +6,22 @@ import NavigationService from '@/navigation/NavigationService'
 import { API_BASE_URL } from '@/services/app-env'
 import { userLogout } from '@/store/slices/user.slice'
 
+function redactOrgAesKey(body) {
+  if (!body || typeof body !== 'object' || !Array.isArray(body.data)) return body
+  return {
+    ...body,
+    data: body.data.map(item =>
+      item && typeof item === 'object' && 'key' in item ? { ...item, key: '[redacted]' } : item
+    ),
+  }
+}
+
+function logBody(args, body) {
+  const url = typeof args === 'string' ? args : args?.url
+  if (!String(url || '').includes('/orgs/my')) return body
+  return redactOrgAesKey(body)
+}
+
 const baseQuery = fetchBaseQuery({
   baseUrl: API_BASE_URL,
   timeout: 30000,
@@ -40,7 +56,7 @@ const baseQueryWithInterceptor = retry(
     } else {
       const data = result.data
 
-      __DEV__ && console.log('\x1b[37m', 'Response:', data)
+      __DEV__ && console.log('\x1b[37m', 'Response:', logBody(args, data))
       if (data?.code !== 20000) {
         __DEV__ && console.log('\x1b[33m', new Date(), data?.code, data?.msg)
         // 50018-登录过期，跳转到登录页
@@ -65,7 +81,11 @@ const baseQueryWithInterceptor = retry(
         }
       }
     }
-    __DEV__ && console.log('result', result)
+    __DEV__ &&
+      console.log('result', {
+        ...result,
+        data: logBody(args, result?.data),
+      })
     return result
   },
   {

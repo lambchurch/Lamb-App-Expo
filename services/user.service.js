@@ -1,4 +1,5 @@
 import apiSlice from './api'
+import { takeOrgAesKey } from './org-aes-key'
 
 export const userApiSlice = apiSlice.injectEndpoints({
   endpoints: builder => ({
@@ -17,7 +18,15 @@ export const userApiSlice = apiSlice.injectEndpoints({
       }),
       providesTags: ['User'],
     }),
-
+    getMyOrgList: builder.query({
+      // userId 不进请求，只用来按用户把第一个组织的 key 写入钥匙串
+      query: () => ({
+        url: '/api/im/member/orgs/my',
+        method: 'GET',
+      }),
+      transformResponse: (response, _meta, userId) => takeOrgAesKey(userId, response),
+      providesTags: ['User'],
+    }),
     createUser: builder.mutation({
       query: ({ body }) => ({
         url: '/api/open/member/signup',
@@ -66,8 +75,8 @@ export const userApiSlice = apiSlice.injectEndpoints({
         url: '/api/member/modifyPass',
         method: 'POST',
         body: {
-          password,//两个密码都是md5加密
-          newPassword,//两个密码都是md5加密
+          password, //两个密码都是md5加密
+          newPassword, //两个密码都是md5加密
         },
       }),
       invalidatesTags: ['User'],
@@ -78,6 +87,7 @@ export const userApiSlice = apiSlice.injectEndpoints({
 export const {
   useLoginMutation,
   useGetUserInfoQuery,
+  useGetMyOrgListQuery,
   useCreateUserMutation,
   useGetUsersQuery,
   useDeleteUserMutation,

@@ -1,6 +1,7 @@
 import { View, Text, TouchableOpacity } from 'react-native'
 
 import Icons from '@/components/common/Icons'
+import { useTextCipherVersion } from '@/hooks/useOrgAesKey'
 import { WSMessage, getMessagePreview } from '@/types/message'
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export default function QuoteDraftBar({ message, senderName, onClear }: Props) {
+  useTextCipherVersion()
   return (
     <View className="flex-row items-center mx-1 mb-2 px-3 py-2 rounded-lg bg-[#f0f0f0]">
       <View className="w-[3px] h-9 bg-[#c8c8c8] rounded-full mr-2" />

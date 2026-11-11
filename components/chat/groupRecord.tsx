@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { Pressable, Text, View } from 'react-native'
 
 import { useUserInfo, useVerify } from '@/hooks'
+import { useTextCipherVersion } from '@/hooks/useOrgAesKey'
 import { useGetGroupDetailQuery } from '@/services'
 import { getMessagePreview, WSMessage } from '@/types/message'
 
@@ -124,6 +125,7 @@ export function ChatRecordRow({
   avatar?: string
   onPress: () => void
 }) {
+  useTextCipherVersion()
   return (
     <Pressable onPress={onPress} className="flex-row items-center bg-white px-4">
       <Image

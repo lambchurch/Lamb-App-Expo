@@ -12,7 +12,9 @@ import MediaMessage from './messages/MediaMessage'
 import TextMessage from './messages/TextMessage'
 import VoiceMessage from './messages/VoiceMessage'
 
+import { useTextCipherVersion } from '@/hooks/useOrgAesKey'
 import { useAppSelector } from '@/hooks/useRedux'
+import { textMessageBody } from '@/services/text-cipher'
 import { WSMessage, getMessagePreview } from '@/types/message'
 import { chatImageUrl, copyChatImageToClipboard, isCopyableChatImage } from '@/utils/clipboardImage'
 
@@ -51,10 +53,12 @@ export default function MessageBubble({
   highlighted,
 }: Props) {
   const isMine = message.source === currentUserId
+  const cipherVersion = useTextCipherVersion()
+  const plainText = useMemo(() => textMessageBody(message.text), [message.text, cipherVersion])
   const avatarUri = isMine ? currentUserAvatar : senderAvatar || friendAvatar
   const bubbleRef = useRef<View>(null)
   const quoteRef = useRef<View>(null)
-  const selectedTextRef = useRef(message.text?.content ?? '')
+  const selectedTextRef = useRef(plainText)
   const { open, close, setTextSelecting } = useMessageActionMenu()
   const [selecting, setSelecting] = useState(false)
   useEffect(() => {
@@ -92,7 +96,7 @@ export default function MessageBubble({
       }
       return
     }
-    const text = selectedTextRef.current || message.text?.content || ''
+    const text = selectedTextRef.current || plainText
     if (!text) return
     try {
       await Clipboard.setStringAsync(text)
@@ -100,7 +104,7 @@ export default function MessageBubble({
     } catch {
       Toast.show({ type: 'error', text2: '复制失败' })
     }
-  }, [close, copyableImage, message, token])
+  }, [close, copyableImage, message, plainText, token])
 
   const handleQuote = useCallback(() => {
     close()
@@ -127,17 +131,17 @@ export default function MessageBubble({
 
   const handleSelectionChange = useCallback(
     (start: number, end: number) => {
-      const content = message.text?.content ?? ''
+      const content = plainText
       selectedTextRef.current = start < end ? content.slice(start, end) : content
     },
-    [message.text?.content]
+    [plainText]
   )
 
   const openMenu = () => {
     if (message.uploadStatus === 'uploading') return
     bubbleRef.current?.measureInWindow((x, y, width, height) => {
       const isText = message.ctype === 'text'
-      selectedTextRef.current = message.text?.content ?? ''
+      selectedTextRef.current = plainText
       if (isText) setSelecting(true)
       open({
         anchor: { x, y, width, height },

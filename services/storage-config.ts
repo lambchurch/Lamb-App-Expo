@@ -7,6 +7,9 @@
  */
 export const AUTH_TOKEN_KEY = 'auth_token'
 export const REMEMBERED_LOGIN_KEY = 'remembered_login'
+/** 当前登录用户的组织 AES 密钥归属，值是 userId，密钥本身用 `org_aes_key_${userId}` */
+export const ORG_AES_KEY_OWNER = 'org_aes_key_owner'
+export const ORG_AES_KEY_PREFIX = 'org_aes_key_'
 export const CHAT_DB_NAME = 'lamb-chat.db'
 
 /** 有 userId 时按用户分库，避免 A 的聊天残留给 B。`.enc.db` 由 SQLCipher 加密。 */

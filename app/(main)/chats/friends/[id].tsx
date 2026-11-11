@@ -40,6 +40,7 @@ import { chatCameraPickerOptions, chatLibraryPickerOptions } from '@/utils/chatM
 import { toPickedImage } from '@/utils/clipboardImage'
 import { prepareChatMedia, yieldToUI } from '@/utils/compressChatMedia'
 import { documentToMediaAsset, mediaKindFromFileName } from '@/utils/mediaFileKind'
+import { buildOutgoingText } from '@/utils/outgoingText'
 import { createVideoThumbnail, uploadVideoCover } from '@/utils/videoThumbnail'
 
 import 'react-native-get-random-values'
@@ -668,7 +669,7 @@ export default function ChatScreen() {
       source: currentUserId,
       dtype: 'member',
       ctype: 'text',
-      text: { content: inputText.trim() },
+      text: buildOutgoingText(messages, inputText.trim()),
       id: uuidv4(),
       ...(quotedMessage?.id ? { quoteId: quotedMessage.id } : {}),
     }
@@ -697,6 +698,7 @@ export default function ChatScreen() {
     sendMessage,
     quotedMessage,
     clearDraft,
+    messages,
   ])
 
   const handleSendText = useCallback(
@@ -712,7 +714,7 @@ export default function ChatScreen() {
         source: currentUserId,
         dtype: 'member',
         ctype: 'text',
-        text: { content: text },
+        text: buildOutgoingText(messages, text),
         id: uuidv4(),
         ...(quotedMessage?.id ? { quoteId: quotedMessage.id } : {}),
       }
@@ -728,7 +730,7 @@ export default function ChatScreen() {
         flashListRef.current?.scrollToEnd({ animated: true })
       }, 100)
     },
-    [isConnected, friendId, currentUserId, dispatch, sendMessage, quotedMessage]
+    [isConnected, friendId, currentUserId, dispatch, sendMessage, quotedMessage, messages]
   )
 
   const handleSendVoice = useCallback(

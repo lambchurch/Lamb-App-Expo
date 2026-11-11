@@ -1,7 +1,7 @@
 import { getChatKey } from './chat-key'
 import { getChatDatabase } from './db'
 
-import { WSMessage } from '@/types/message'
+import { WSMessage, getMessagePreview, mergeWsMessage } from '@/types/message'
 
 type ConversationRow = {
   chat_key: string
@@ -124,15 +124,7 @@ function rowToMessage(row: MessageRow): WSMessage {
 }
 
 export function previewFromMessage(message: WSMessage): string {
-  if (message.ctype === 'text') return message.text?.content?.trim() || '[文本]'
-  if (message.ctype === 'voice') return '[语音]'
-  if (message.ctype === 'link') return message.link?.title || '[链接]'
-  if (message.ctype === 'file') return message.file?.name ? `[文件] ${message.file.name}` : '[文件]'
-  if (message.ctype === 'media') {
-    if (message.media?.type === 'video') return '[视频]'
-    return '[图片]'
-  }
-  return '[消息]'
+  return getMessagePreview(message)
 }
 
 export function chatKeyFromMessage(message: WSMessage) {
@@ -275,7 +267,28 @@ export async function insertMessage(message: WSMessage, chatKey = chatKeyFromMes
     message.uploadStatus ?? null,
     message.uploadProgress ?? null
   )
-  return result.changes > 0
+  if (result.changes > 0) return true
+  await mergeStoredMessageText(message)
+  return false
+}
+
+/** 本地已经有这条消息时，把服务端补下的 signature / hash 写回去。 */
+async function mergeStoredMessageText(message: WSMessage) {
+  if (!message.id || !message.text) return
+  const db = await getChatDatabase()
+  const current = await db.getFirstAsync<MessageRow>(
+    'SELECT * FROM messages WHERE id = ?',
+    message.id
+  )
+  if (!current) return
+  const existing = rowToMessage(current)
+  const merged = mergeWsMessage(existing, message)
+  if (merged === existing) return
+  await db.runAsync(
+    'UPDATE messages SET payload = ? WHERE id = ?',
+    serializePayload(merged),
+    message.id
+  )
 }
 
 export async function updateMessageRecord(id: string, patch: Partial<WSMessage>) {
@@ -510,4 +523,33 @@ export async function persistChatMessage(input: PersistChatMessageInput) {
   if (bumpUnread) await bumpConversationUnread(chatKey)
 
   return { chatKey, inserted, message }
+}
+
+/** 密钥就绪后，把各会话最后一条文本预览改成解密后的原文。 */
+export async function refreshConversationTextPreviews() {
+  const db = await getChatDatabase()
+  const rows = await db.getAllAsync<MessageRow>(
+    `SELECT m.* FROM messages m
+     INNER JOIN (
+       SELECT chat_key, MAX(rowid) AS rowid
+       FROM messages
+       WHERE (chat_key, created_at) IN (
+         SELECT chat_key, MAX(created_at) FROM messages GROUP BY chat_key
+       )
+       GROUP BY chat_key
+     ) latest ON m.rowid = latest.rowid`
+  )
+  let changed = false
+  for (const row of rows) {
+    if (row.ctype !== 'text') continue
+    const preview = getMessagePreview(rowToMessage(row))
+    const result = await db.runAsync(
+      'UPDATE conversations SET last_message = ? WHERE chat_key = ? AND last_message != ?',
+      preview,
+      row.chat_key,
+      preview
+    )
+    if (result.changes > 0) changed = true
+  }
+  return changed
 }

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Platform, Text, TextInput, View } from 'react-native'
 
+import { useTextCipherVersion } from '@/hooks/useOrgAesKey'
+import { textMessageBody } from '@/services/text-cipher'
 import { WSMessage } from '@/types/message'
 
 interface Props {
@@ -11,7 +13,8 @@ interface Props {
 }
 
 export default function TextMessage({ message, isMine, selecting, onSelectionChange }: Props) {
-  const text = message.text?.content ?? ''
+  const cipherVersion = useTextCipherVersion()
+  const text = useMemo(() => textMessageBody(message.text), [message.text, cipherVersion])
   const inputRef = useRef<TextInput>(null)
   const onSelectionChangeRef = useRef(onSelectionChange)
   onSelectionChangeRef.current = onSelectionChange
