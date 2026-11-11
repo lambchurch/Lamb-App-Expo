@@ -14,6 +14,7 @@ import { Icons, Search } from '@/components'
 import { useAppDispatch, useAppSelector, useUserInfo, useVerify } from '@/hooks'
 import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
 import { Conversation } from '@/services/chat-db'
+import { switchChatDatabase } from '@/services/db'
 import {
   loadConversationPreviews,
   removeConversation,
@@ -39,6 +40,7 @@ export default function StartScreen() {
     (state: any) => state.messages?.conversationPreviews ?? []
   ) as Conversation[]
   const previewGen = useAppSelector((state: any) => state.messages?.previewGen ?? 0)
+  const historyReady = useAppSelector((state: any) => state.messages?.historyReady ?? false)
   const listRef = useRef<FlashList<Conversation>>(null)
   const isVerify = useVerify()
   const { userInfo } = useUserInfo()
@@ -66,17 +68,25 @@ export default function StartScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      if (selfId == null) return
       let cancelled = false
-      dispatch(loadConversationPreviews()).finally(() => {
+      ;(async () => {
+        try {
+          await switchChatDatabase(selfId)
+          if (cancelled) return
+          await dispatch(loadConversationPreviews()).unwrap()
+        } catch (err) {
+          __DEV__ && console.warn('[chat] load previews failed', err)
+        }
         if (cancelled) return
         requestAnimationFrame(() => {
           listRef.current?.scrollToOffset({ offset: 0, animated: false })
         })
-      })
+      })()
       return () => {
         cancelled = true
       }
-    }, [dispatch])
+    }, [dispatch, selfId])
   )
 
   useEffect(() => {
@@ -187,7 +197,7 @@ export default function StartScreen() {
           keyExtractor={item => item.chatKey}
           ListEmptyComponent={
             <View className="items-center py-16">
-              <Text className="text-[#999]">暂无消息</Text>
+              <Text className="text-[#999]">{historyReady ? '暂无消息' : '加载中...'}</Text>
             </View>
           }
           renderItem={({ item }) => (

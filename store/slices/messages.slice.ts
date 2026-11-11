@@ -19,6 +19,7 @@ import {
   upsertConversation,
 } from '@/services/chat-db'
 import { getChatKey } from '@/services/chat-key'
+import { getChatDatabaseGeneration } from '@/services/db'
 import { friendsApiSlice } from '@/services/friends.service'
 import { groupApiSlice } from '@/services/group.service'
 import { userApiSlice } from '@/services/user.service'
@@ -48,6 +49,8 @@ interface MessagesState {
   conversations: Record<string, WSMessage[]>
   conversationPreviews: Conversation[]
   previewGen: number
+  /** 这次登录的历史已经处理完，空列表才表示真的没有会话 */
+  historyReady: boolean
   activeChatKey: string | null
   activeChatMeta: { name?: string; avatar?: string } | null
   pendingDrafts: Record<string, string>
@@ -57,6 +60,7 @@ const initialState: MessagesState = {
   conversations: {},
   conversationPreviews: [],
   previewGen: 0,
+  historyReady: false,
   activeChatKey: null,
   activeChatMeta: null,
   pendingDrafts: {},
@@ -87,9 +91,27 @@ function applyPreviews(state: MessagesState, payload: { previews: Conversation[]
   state.conversationPreviews = previews
 }
 
-async function readPreviews(afterWrite = false) {
+async function readPreviews(
+  afterWrite = false,
+  attempt = 0
+): Promise<{
+  previews: Conversation[]
+  gen: number
+}> {
+  const dbGeneration = getChatDatabaseGeneration()
   const gen = afterWrite ? nextPreviewGen() : previewWriteGen
-  return { previews: await listConversations(), gen }
+  try {
+    const previews = await listConversations()
+    if (dbGeneration !== getChatDatabaseGeneration() && attempt < 3) {
+      return readPreviews(afterWrite, attempt + 1)
+    }
+    return { previews, gen }
+  } catch (err) {
+    if (dbGeneration !== getChatDatabaseGeneration() && attempt < 3) {
+      return readPreviews(afterWrite, attempt + 1)
+    }
+    throw err
+  }
 }
 
 function mergeSyncedMessages(state: MessagesState, incoming?: WSMessage[]) {
@@ -525,6 +547,9 @@ const messagesSlice = createSlice({
       state.activeChatKey = null
       state.activeChatMeta = null
     },
+    setHistoryReady: (state, action: PayloadAction<boolean>) => {
+      state.historyReady = action.payload
+    },
     setActiveChat: (
       state,
       action: PayloadAction<{ chatKey: string | null; name?: string; avatar?: string }>
@@ -726,6 +751,7 @@ export const {
   prependMessages,
   clearConversation,
   clearAllMessages,
+  setHistoryReady,
   setActiveChat,
   ensureConversationPreview,
 } = messagesSlice.actions

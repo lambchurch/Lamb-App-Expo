@@ -40,6 +40,12 @@ let db: SQLite.SQLiteDatabase | null = null
 let dbName = CHAT_DB_NAME
 let opening: Promise<SQLite.SQLiteDatabase> | null = null
 let generation = 0
+let switchTask: Promise<SQLite.SQLiteDatabase> | null = null
+let switching = false
+
+export function getChatDatabaseGeneration() {
+  return generation
+}
 
 async function migrate(instance: SQLite.SQLiteDatabase) {
   const row = await instance.getFirstAsync<{ user_version: number }>('PRAGMA user_version')
@@ -55,24 +61,34 @@ async function migrate(instance: SQLite.SQLiteDatabase) {
   }
 }
 
-export async function getChatDatabase(): Promise<SQLite.SQLiteDatabase> {
+export async function getChatDatabase(duringSwitch = false): Promise<SQLite.SQLiteDatabase> {
+  if (switchTask && !duringSwitch) return switchTask
   if (db) return db
   if (opening) return opening
 
   const token = generation
+  const name = dbName
   const task = (async () => {
     try {
-      const instance = await SQLite.openDatabaseAsync(dbName)
-      if (token !== generation) {
+      const instance = await SQLite.openDatabaseAsync(name)
+      if (token !== generation || name !== dbName) {
         try {
           await instance.closeAsync()
         } catch {
           // 开库过程中已被 reset / switch
         }
-        throw new Error('Chat database generation changed')
+        return getChatDatabase(duringSwitch)
       }
       await instance.execAsync('PRAGMA journal_mode = WAL;')
       await migrate(instance)
+      if (token !== generation || name !== dbName) {
+        try {
+          await instance.closeAsync()
+        } catch {
+          // 迁移过程中已被 reset / switch
+        }
+        return getChatDatabase(duringSwitch)
+      }
       db = instance
       return instance
     } finally {
@@ -84,12 +100,26 @@ export async function getChatDatabase(): Promise<SQLite.SQLiteDatabase> {
 }
 
 /** 登录后按用户切换库；未传 userId 时用默认 `lamb-chat.db` */
-export async function switchChatDatabase(userId?: number | string | null) {
+export function switchChatDatabase(userId?: number | string | null) {
   const nextName = chatDatabaseName(userId)
-  if (db && dbName === nextName) return db
-  await closeChatDatabase()
-  dbName = nextName
-  return getChatDatabase()
+  if (!switchTask && db && dbName === nextName) return Promise.resolve(db)
+  if (switchTask) return switchTask.then(() => switchChatDatabase(userId))
+
+  const task = (async () => {
+    switching = true
+    try {
+      if (db && dbName === nextName) return db
+      dbName = nextName
+      await closeChatDatabase()
+      return await getChatDatabase(true)
+    } finally {
+      switching = false
+    }
+  })()
+  switchTask = task
+  return task.finally(() => {
+    if (switchTask === task) switchTask = null
+  })
 }
 
 export async function closeChatDatabase() {

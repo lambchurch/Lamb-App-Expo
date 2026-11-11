@@ -9,7 +9,12 @@ import { switchChatDatabase } from '@/services/db'
 import { useGetMessageHistoryQuery } from '@/services/message.service'
 import WebSocketService from '@/services/websocket.service'
 import { userLogout } from '@/store'
-import { addMessage, syncHistoryMessages } from '@/store/slices/messages.slice'
+import {
+  addMessage,
+  loadConversationPreviews,
+  setHistoryReady,
+  syncHistoryMessages,
+} from '@/store/slices/messages.slice'
 import { SendMessagePayload, WSMessage } from '@/types/message'
 import { HISTORY_RESYNC_EVENT } from '@/utils/openPushConversation'
 
@@ -44,6 +49,7 @@ export function useWebSocketGateway() {
     }
     let cancelled = false
     setFromId(null)
+    dispatch(setHistoryReady(false))
     ;(async () => {
       try {
         await switchChatDatabase(currentUserId)
@@ -56,7 +62,7 @@ export function useWebSocketGateway() {
     return () => {
       cancelled = true
     }
-  }, [token, currentUserId, resumeKey])
+  }, [token, currentUserId, resumeKey, dispatch])
 
   const skipHistory = !token || !currentUserId || fromId === null || !contactsReady
   const {
@@ -133,10 +139,12 @@ export function useWebSocketGateway() {
         if (historySuccess && messages.length) {
           await dispatch(syncHistoryMessages(messages)).unwrap()
         }
+        await dispatch(loadConversationPreviews()).unwrap()
       } catch (err) {
         __DEV__ && console.warn('[WS] sync history failed', err)
       }
       if (cancelled || !token) return
+      dispatch(setHistoryReady(true))
       if (AppState.currentState === 'active') {
         ws.connect(token)
       }
