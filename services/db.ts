@@ -1,6 +1,9 @@
+import { File } from 'expo-file-system'
 import * as SQLite from 'expo-sqlite'
+import { Platform } from 'react-native'
 
-import { CHAT_DB_NAME, chatDatabaseName } from './storage-config'
+import { deleteChatDatabaseKey, getChatDatabaseKeyHex, userIdFromDatabaseName } from './chat-db-key'
+import { CHAT_DB_NAME, chatDatabaseName, legacyChatDatabaseName } from './storage-config'
 
 const SCHEMA_VERSION = 2
 
@@ -41,10 +44,147 @@ let dbName = CHAT_DB_NAME
 let opening: Promise<SQLite.SQLiteDatabase> | null = null
 let generation = 0
 let switchTask: Promise<SQLite.SQLiteDatabase> | null = null
-let switching = false
 
 export function getChatDatabaseGeneration() {
   return generation
+}
+
+type LegacyConversation = {
+  chat_key: string
+  dtype: string
+  peer_id: number
+  name: string
+  avatar: string
+  last_message: string
+  last_time: number
+  unread: number
+  pinned: number
+  muted: number
+  updated_at: number
+  draft?: string
+}
+
+type LegacyMessage = {
+  id: string
+  chat_key: string
+  created_at: number
+  source: number
+  dtype: string
+  destination: number
+  ctype: string
+  payload: string
+  upload_status: string | null
+  upload_progress: number | null
+}
+
+/** 安卓的 defaultDatabaseDirectory 是普通绝对路径，expo-file-system 只认 file:// */
+function databaseDirectoryUri() {
+  const directory = SQLite.defaultDatabaseDirectory
+  if (!directory) return null
+  if (/^[a-z][a-z0-9+.-]*:/i.test(directory)) return directory
+  return `file://${directory}`
+}
+
+function databaseFile(name: string) {
+  const directory = databaseDirectoryUri()
+  if (!directory) return null
+  return new File(directory, name)
+}
+
+function fileExists(file: File | null) {
+  if (!file) return false
+  try {
+    return file.exists
+  } catch {
+    return false
+  }
+}
+
+function deleteDatabaseFiles(name: string) {
+  for (const suffix of ['', '-wal', '-shm']) {
+    try {
+      const file = databaseFile(`${name}${suffix}`)
+      if (fileExists(file)) file?.delete()
+    } catch {
+      // 文件不存在或仍被占用时忽略
+    }
+  }
+}
+
+/** 把旧明文库里的会话和消息搬进加密库，然后删掉明文文件 */
+async function importLegacyConversations(encrypted: SQLite.SQLiteDatabase, userId: string) {
+  if (Platform.OS === 'web') return
+  const legacyName = legacyChatDatabaseName(userId)
+  if (!fileExists(databaseFile(legacyName))) return
+
+  let legacy: SQLite.SQLiteDatabase | null = null
+  try {
+    legacy = await SQLite.openDatabaseAsync(legacyName)
+    const conversations = await legacy.getAllAsync<LegacyConversation>(
+      'SELECT * FROM conversations'
+    )
+    const messages = await legacy.getAllAsync<LegacyMessage>('SELECT * FROM messages')
+    await legacy.closeAsync()
+    legacy = null
+
+    await encrypted.execAsync('BEGIN')
+    try {
+      for (const row of conversations) {
+        await encrypted.runAsync(
+          `INSERT OR IGNORE INTO conversations (
+            chat_key, dtype, peer_id, name, avatar, last_message, last_time, unread, pinned, muted, updated_at, draft
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          row.chat_key,
+          row.dtype,
+          row.peer_id,
+          row.name || '',
+          row.avatar || '',
+          row.last_message || '',
+          row.last_time || 0,
+          row.unread || 0,
+          row.pinned || 0,
+          row.muted || 0,
+          row.updated_at || 0,
+          row.draft || ''
+        )
+      }
+      for (const row of messages) {
+        await encrypted.runAsync(
+          `INSERT OR IGNORE INTO messages (
+            id, chat_key, created_at, source, dtype, destination, ctype, payload, upload_status, upload_progress
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          row.id,
+          row.chat_key,
+          row.created_at || 0,
+          row.source,
+          row.dtype,
+          row.destination,
+          row.ctype,
+          row.payload || '{}',
+          row.upload_status,
+          row.upload_progress
+        )
+      }
+      await encrypted.execAsync('COMMIT')
+    } catch (err) {
+      try {
+        await encrypted.execAsync('ROLLBACK')
+      } catch {
+        // 事务已结束则忽略
+      }
+      throw err
+    }
+  } catch {
+    // 旧库打不开就留着，避免误删
+    return
+  } finally {
+    try {
+      await legacy?.closeAsync()
+    } catch {
+      // 已关闭则忽略
+    }
+  }
+  deleteDatabaseFiles(legacyName)
 }
 
 async function migrate(instance: SQLite.SQLiteDatabase) {
@@ -69,28 +209,47 @@ export async function getChatDatabase(duringSwitch = false): Promise<SQLite.SQLi
   const token = generation
   const name = dbName
   const task = (async () => {
+    await Promise.resolve()
+    let instance: SQLite.SQLiteDatabase | null = null
     try {
-      const instance = await SQLite.openDatabaseAsync(name)
+      const userId = userIdFromDatabaseName(name)
+      const keyHex = userId ? await getChatDatabaseKeyHex(userId) : null
       if (token !== generation || name !== dbName) {
-        try {
-          await instance.closeAsync()
-        } catch {
-          // 开库过程中已被 reset / switch
-        }
+        if (opening === task) opening = null
         return getChatDatabase(duringSwitch)
+      }
+      instance = await SQLite.openDatabaseAsync(name)
+      if (token !== generation || name !== dbName) {
+        await instance.closeAsync()
+        if (opening === task) opening = null
+        return getChatDatabase(duringSwitch)
+      }
+      if (keyHex) {
+        await instance.execAsync(`PRAGMA key = "x'${keyHex}'"`)
       }
       await instance.execAsync('PRAGMA journal_mode = WAL;')
       await migrate(instance)
       if (token !== generation || name !== dbName) {
-        try {
-          await instance.closeAsync()
-        } catch {
-          // 迁移过程中已被 reset / switch
-        }
+        await instance.closeAsync()
+        if (opening === task) opening = null
         return getChatDatabase(duringSwitch)
+      }
+      if (userId && keyHex) {
+        try {
+          await importLegacyConversations(instance, userId)
+        } catch {
+          // 旧库迁不走也先打开加密库，历史接口还能补消息
+        }
       }
       db = instance
       return instance
+    } catch (err) {
+      try {
+        await instance?.closeAsync()
+      } catch {
+        // 开库失败时把连接关掉
+      }
+      throw err
     } finally {
       if (opening === task) opening = null
     }
@@ -106,15 +265,10 @@ export function switchChatDatabase(userId?: number | string | null) {
   if (switchTask) return switchTask.then(() => switchChatDatabase(userId))
 
   const task = (async () => {
-    switching = true
-    try {
-      if (db && dbName === nextName) return db
-      dbName = nextName
-      await closeChatDatabase()
-      return await getChatDatabase(true)
-    } finally {
-      switching = false
-    }
+    if (db && dbName === nextName) return db
+    dbName = nextName
+    await closeChatDatabase()
+    return await getChatDatabase(true)
   })()
   switchTask = task
   return task.finally(() => {
@@ -158,10 +312,17 @@ export async function resetChatDatabase() {
       // 已关闭则忽略
     }
   }
-  try {
-    await SQLite.deleteDatabaseAsync(name)
-  } catch {
-    // 文件不存在时忽略
+  deleteDatabaseFiles(name)
+  const userId = userIdFromDatabaseName(name)
+  if (userId) {
+    deleteDatabaseFiles(legacyChatDatabaseName(userId))
+    let removed = false
+    try {
+      removed = databaseFile(name)?.exists === false
+    } catch {
+      removed = false
+    }
+    if (removed) await deleteChatDatabaseKey(userId)
   }
   dbName = CHAT_DB_NAME
 }
