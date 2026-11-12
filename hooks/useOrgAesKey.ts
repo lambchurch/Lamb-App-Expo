@@ -8,7 +8,6 @@ import { switchChatDatabase } from '@/services/db'
 import {
   allowOrgAesKeyWrites,
   clearOrgAesKey,
-  getOrgAesKey,
   loadOrgAesKey,
   subscribeOrgAesKey,
 } from '@/services/org-aes-key'
@@ -43,7 +42,6 @@ export function useOrgAesKey() {
   useEffect(() => {
     if (userId == null || userId === '') return
     const refresh = () => {
-      if (!getOrgAesKey()) return
       void (async () => {
         try {
           await switchChatDatabase(userId)

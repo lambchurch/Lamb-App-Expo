@@ -5,7 +5,7 @@ import { Platform } from 'react-native'
 import { deleteChatDatabaseKey, getChatDatabaseKeyHex, userIdFromDatabaseName } from './chat-db-key'
 import { CHAT_DB_NAME, chatDatabaseName, legacyChatDatabaseName } from './storage-config'
 
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 
 const SCHEMA_V1 = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -195,6 +195,14 @@ async function migrate(instance: SQLite.SQLiteDatabase) {
   }
   if (version < 2) {
     await instance.execAsync(`ALTER TABLE conversations ADD COLUMN draft TEXT NOT NULL DEFAULT ''`)
+  }
+  if (version < 3) {
+    await instance.execAsync(
+      `ALTER TABLE conversations ADD COLUMN last_text_signature TEXT NOT NULL DEFAULT ''`
+    )
+    await instance.execAsync(
+      `ALTER TABLE conversations ADD COLUMN last_text_signature_at INTEGER NOT NULL DEFAULT 0`
+    )
   }
   if (version < SCHEMA_VERSION) {
     await instance.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`)

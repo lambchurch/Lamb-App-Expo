@@ -84,6 +84,9 @@ export default function ChatScreen() {
   const storeMessages = useAppSelector((state: any) => {
     return state.messages?.conversations?.[chatKey] ?? EMPTY_MESSAGES
   })
+  const lastTextSignature = useAppSelector(
+    (state: any) => state.messages?.lastTextSignatures?.[chatKey]?.signature || ''
+  )
   // 合并历史消息和实时消息（通过 id 去重）
   const messages: WSMessage[] = useMemo(() => {
     // const historyMsgs: WSMessage[] = historyData?.data?.list || historyData?.data || []
@@ -669,7 +672,7 @@ export default function ChatScreen() {
       source: currentUserId,
       dtype: 'member',
       ctype: 'text',
-      text: buildOutgoingText(messages, inputText.trim()),
+      text: buildOutgoingText(inputText.trim(), lastTextSignature),
       id: uuidv4(),
       ...(quotedMessage?.id ? { quoteId: quotedMessage.id } : {}),
     }
@@ -698,7 +701,7 @@ export default function ChatScreen() {
     sendMessage,
     quotedMessage,
     clearDraft,
-    messages,
+    lastTextSignature,
   ])
 
   const handleSendText = useCallback(
@@ -714,7 +717,7 @@ export default function ChatScreen() {
         source: currentUserId,
         dtype: 'member',
         ctype: 'text',
-        text: buildOutgoingText(messages, text),
+        text: buildOutgoingText(text, lastTextSignature),
         id: uuidv4(),
         ...(quotedMessage?.id ? { quoteId: quotedMessage.id } : {}),
       }
@@ -730,7 +733,7 @@ export default function ChatScreen() {
         flashListRef.current?.scrollToEnd({ animated: true })
       }, 100)
     },
-    [isConnected, friendId, currentUserId, dispatch, sendMessage, quotedMessage, messages]
+    [isConnected, friendId, currentUserId, dispatch, sendMessage, quotedMessage, lastTextSignature]
   )
 
   const handleSendVoice = useCallback(

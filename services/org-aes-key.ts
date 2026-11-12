@@ -21,6 +21,8 @@ let cache: CachedKey | null = null
 let writesEnabled = false
 let queue: Promise<void> = Promise.resolve()
 const listeners = new Set<() => void>()
+/** 组织信息明确没有 key 的用户，不再读回钥匙串里的旧密钥。 */
+const plaintextUsers = new Set<string>()
 
 function setCache(next: CachedKey | null) {
   const changed = cache?.userId !== next?.userId || cache?.key !== next?.key
@@ -74,11 +76,11 @@ export function getOrgAesKey() {
 
 export function loadOrgAesKey(userId: string) {
   return enqueue(async () => {
-    if (!writesEnabled) return null
+    if (!writesEnabled || plaintextUsers.has(userId)) return null
     if (cache?.userId === userId && cache.key) return cache.key
     try {
       const value = await SecureStore.getItemAsync(storeKey(userId), SECURE_OPTIONS)
-      if (!writesEnabled) return null
+      if (!writesEnabled || plaintextUsers.has(userId)) return null
       if (cache?.userId === userId && cache.key) return cache.key
       if (!value || !isAes256Key(value)) return null
       setCache({ userId, key: value })
@@ -89,8 +91,20 @@ export function loadOrgAesKey(userId: string) {
   })
 }
 
+/** 组织信息没有可用 key 时关掉加解密，并清掉这个用户已经存过的密钥。 */
+export function disableOrgAesKey(userId: string) {
+  plaintextUsers.add(userId)
+  if (cache?.userId === userId) setCache(null)
+  void enqueue(async () => {
+    if (!plaintextUsers.has(userId)) return
+    await deleteQuiet(storeKey(userId))
+    if (plaintextUsers.has(userId) && cache?.userId === userId) setCache(null)
+  })
+}
+
 export function persistOrgAesKey(userId: string, key: string) {
   if (!writesEnabled || !isAes256Key(key)) return
+  plaintextUsers.delete(userId)
   setCache({ userId, key })
   void enqueue(async () => {
     if (!writesEnabled || cache?.userId !== userId || cache.key !== key) return
@@ -106,6 +120,7 @@ export function persistOrgAesKey(userId: string, key: string) {
 
 export function clearOrgAesKey() {
   writesEnabled = false
+  plaintextUsers.clear()
   const memoryUserId = cache?.userId || ''
   setCache(null)
   return enqueue(async () => {
@@ -134,8 +149,12 @@ export function takeOrgAesKey<T>(userId: unknown, response: T): T {
   const data = (response as { data?: unknown }).data
   if (!Array.isArray(data)) return response
   const first = data[0] as { key?: unknown } | undefined
-  const key = typeof first?.key === 'string' ? first.key : ''
-  if (userId != null && userId !== '' && key) persistOrgAesKey(String(userId), key)
+  const key = typeof first?.key === 'string' ? first.key.trim() : ''
+  if (userId != null && userId !== '') {
+    const id = String(userId)
+    if (isAes256Key(key)) persistOrgAesKey(id, key)
+    else disableOrgAesKey(id)
+  }
   return {
     ...(response as object),
     data: data.map(item => {

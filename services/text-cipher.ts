@@ -61,8 +61,9 @@ export function decryptText(payload?: string | null) {
   }
 }
 
-/** 有 hash 时展示解密后的真实消息，否则展示 content。 */
+/** 有组织密钥时展示解密后的 hash，否则直接展示 content。 */
 export function textMessageBody(text?: { content?: string; hash?: string } | null) {
+  if (!getOrgAesKey()) return text?.content ?? ''
   const hash = text?.hash?.trim()
   if (hash) {
     const plain = decryptText(hash)

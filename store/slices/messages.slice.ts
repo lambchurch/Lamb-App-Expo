@@ -47,6 +47,8 @@ type RootStateLike = {
 
 interface MessagesState {
   conversations: Record<string, WSMessage[]>
+  /** 每个会话最后一条文字消息的 signature，以及那条消息的时间 */
+  lastTextSignatures: Record<string, { signature: string; createdAt: number }>
   conversationPreviews: Conversation[]
   previewGen: number
   /** 这次登录的历史已经处理完，空列表才表示真的没有会话 */
@@ -58,12 +60,28 @@ interface MessagesState {
 
 const initialState: MessagesState = {
   conversations: {},
+  lastTextSignatures: {},
   conversationPreviews: [],
   previewGen: 0,
   historyReady: false,
   activeChatKey: null,
   activeChatMeta: null,
   pendingDrafts: {},
+}
+
+function rememberTextSignature(state: MessagesState, chatKey: string, message: WSMessage) {
+  if (!chatKey || message.ctype !== 'text') return
+  const signature = message.text?.signature?.trim()
+  if (!signature) return
+  const createdAt =
+    message.createdAt > 1e12 ? Math.floor(message.createdAt / 1000) : message.createdAt
+  const current = state.lastTextSignatures[chatKey]
+  if (current && current.createdAt > createdAt) return
+  state.lastTextSignatures[chatKey] = { signature, createdAt }
+}
+
+function rememberTextSignatures(state: MessagesState, chatKey: string, messages: WSMessage[]) {
+  messages.forEach(message => rememberTextSignature(state, chatKey, message))
 }
 
 let previewWriteGen = 0
@@ -89,6 +107,15 @@ function applyPreviews(state: MessagesState, payload: { previews: Conversation[]
     if (existing) previews.unshift({ ...existing, draft })
   })
   state.conversationPreviews = previews
+  previews.forEach(item => {
+    if (!item.lastTextSignature) return
+    const current = state.lastTextSignatures[item.chatKey]
+    if (current && current.createdAt > item.lastTextSignatureAt) return
+    state.lastTextSignatures[item.chatKey] = {
+      signature: item.lastTextSignature,
+      createdAt: item.lastTextSignatureAt,
+    }
+  })
 }
 
 async function readPreviews(
@@ -149,6 +176,7 @@ function mergeSyncedMessages(state: MessagesState, incoming?: WSMessage[]) {
     })
     if (!changed) return
     state.conversations[chatKey] = next.sort((a, b) => a.createdAt - b.createdAt)
+    rememberTextSignatures(state, chatKey, state.conversations[chatKey])
   })
 }
 
@@ -182,6 +210,8 @@ function bumpPreview(
           muted: false,
           updatedAt: now,
           draft: '',
+          lastTextSignature: '',
+          lastTextSignatureAt: 0,
         }
       : {
           ...state.conversationPreviews[idx],
@@ -535,6 +565,8 @@ const messagesSlice = createSlice({
         const merged = mergeWsMessage(list[idx], msg)
         if (merged !== list[idx]) list[idx] = merged
       }
+      const saved = idx === -1 ? list[list.length - 1] : list[idx]
+      rememberTextSignature(state, chatKey, saved)
     },
     setMessages: (state, action: PayloadAction<{ chatKey: string; messages: WSMessage[] }>) => {
       const { chatKey, messages } = action.payload
@@ -542,6 +574,7 @@ const messagesSlice = createSlice({
         ...m,
         createdAt: m.createdAt > 1e12 ? Math.floor(m.createdAt / 1000) : m.createdAt,
       }))
+      rememberTextSignatures(state, chatKey, state.conversations[chatKey])
     },
     prependMessages: (state, action: PayloadAction<{ chatKey: string; messages: WSMessage[] }>) => {
       const { chatKey, messages } = action.payload
@@ -554,12 +587,15 @@ const messagesSlice = createSlice({
       } else {
         state.conversations[chatKey] = normalized
       }
+      rememberTextSignatures(state, chatKey, state.conversations[chatKey])
     },
     clearConversation: (state, action: PayloadAction<string>) => {
       delete state.conversations[action.payload]
+      delete state.lastTextSignatures[action.payload]
     },
     clearAllMessages: state => {
       state.conversations = {}
+      state.lastTextSignatures = {}
       state.conversationPreviews = []
       state.previewGen = nextPreviewGen()
       state.activeChatKey = null
@@ -605,6 +641,8 @@ const messagesSlice = createSlice({
           muted: false,
           updatedAt: now,
           draft: '',
+          lastTextSignature: '',
+          lastTextSignatureAt: 0,
         })
         return
       }
@@ -685,6 +723,8 @@ const messagesSlice = createSlice({
           muted: false,
           updatedAt: now,
           draft,
+          lastTextSignature: '',
+          lastTextSignatureAt: 0,
         })
         return
       }
@@ -729,6 +769,7 @@ const messagesSlice = createSlice({
       state.conversations[chatKey] = Array.from(merged.values()).sort(
         (a, b) => a.createdAt - b.createdAt
       )
+      rememberTextSignatures(state, chatKey, state.conversations[chatKey])
     })
     builder.addCase(loadMessagesAround.fulfilled, (state, action) => {
       const { chatKey, messages } = action.payload
@@ -743,6 +784,7 @@ const messagesSlice = createSlice({
       state.conversations[chatKey] = Array.from(merged.values()).sort(
         (a, b) => a.createdAt - b.createdAt
       )
+      rememberTextSignatures(state, chatKey, state.conversations[chatKey])
     })
     builder.addCase(loadOlderMessages.fulfilled, (state, action) => {
       const { chatKey, messages } = action.payload
@@ -751,6 +793,7 @@ const messagesSlice = createSlice({
       const ids = new Set(existing.map(m => m.id))
       const incoming = messages.filter(m => m.id && !ids.has(m.id))
       state.conversations[chatKey] = [...incoming, ...existing]
+      rememberTextSignatures(state, chatKey, state.conversations[chatKey])
     })
     builder.addCase(userLogout.fulfilled, () => ({
       ...initialState,

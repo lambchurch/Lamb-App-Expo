@@ -16,6 +16,8 @@ type ConversationRow = {
   muted: number
   updated_at: number
   draft: string
+  last_text_signature: string
+  last_text_signature_at: number
 }
 
 type MessageRow = {
@@ -44,6 +46,9 @@ export type Conversation = {
   muted: boolean
   updatedAt: number
   draft: string
+  /** 这个会话最后一条文字消息的 signature，非文字消息不覆盖 */
+  lastTextSignature: string
+  lastTextSignatureAt: number
 }
 
 export type UpsertConversationInput = {
@@ -79,6 +84,8 @@ function mapConversation(row: ConversationRow): Conversation {
     muted: row.muted === 1,
     updatedAt: row.updated_at,
     draft: row.draft || '',
+    lastTextSignature: row.last_text_signature || '',
+    lastTextSignatureAt: row.last_text_signature_at || 0,
   }
 }
 
@@ -521,8 +528,31 @@ export async function persistChatMessage(input: PersistChatMessageInput) {
     lastTime: message.createdAt,
   })
   if (bumpUnread) await bumpConversationUnread(chatKey)
+  const signature = message.ctype === 'text' ? message.text?.signature?.trim() : ''
+  if (signature) await rememberLastTextSignature(chatKey, signature, message.createdAt)
 
   return { chatKey, inserted, message }
+}
+
+/** 只在这条文字不早于已记下的文字时更新，图片和文件不会把 signature 清掉。 */
+export async function rememberLastTextSignature(
+  chatKey: string,
+  signature: string,
+  createdAt: number
+) {
+  const value = signature.trim()
+  if (!chatKey || !value) return
+  const at = normalizeCreatedAt(createdAt)
+  const db = await getChatDatabase()
+  await db.runAsync(
+    `UPDATE conversations
+     SET last_text_signature = ?, last_text_signature_at = ?
+     WHERE chat_key = ? AND last_text_signature_at <= ?`,
+    value,
+    at,
+    chatKey,
+    at
+  )
 }
 
 /** 密钥就绪后，把各会话最后一条文本预览改成解密后的原文。 */
