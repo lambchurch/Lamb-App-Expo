@@ -1,5 +1,5 @@
 import { getChatKey } from './chat-key'
-import { getChatDatabase } from './db'
+import { getChatDatabase, runExclusive } from './db'
 
 import { WSMessage, getMessagePreview, mergeWsMessage } from '@/types/message'
 
@@ -138,7 +138,7 @@ export function chatKeyFromMessage(message: WSMessage) {
   return getChatKey(message.dtype, message.destination, message.source)
 }
 
-export async function listConversations(): Promise<Conversation[]> {
+async function listConversationsUnlocked(): Promise<Conversation[]> {
   const db = await getChatDatabase()
   const rows = await db.getAllAsync<ConversationRow>(
     'SELECT * FROM conversations ORDER BY pinned DESC, last_time DESC'
@@ -146,7 +146,7 @@ export async function listConversations(): Promise<Conversation[]> {
   return rows.map(mapConversation)
 }
 
-export async function getConversation(chatKey: string): Promise<Conversation | null> {
+async function getConversationUnlocked(chatKey: string): Promise<Conversation | null> {
   const db = await getChatDatabase()
   const row = await db.getFirstAsync<ConversationRow>(
     'SELECT * FROM conversations WHERE chat_key = ?',
@@ -155,7 +155,7 @@ export async function getConversation(chatKey: string): Promise<Conversation | n
   return row ? mapConversation(row) : null
 }
 
-export async function setConversationDraft(input: {
+async function setConversationDraftUnlocked(input: {
   chatKey: string
   dtype: string
   peerId: number
@@ -185,7 +185,7 @@ export async function setConversationDraft(input: {
   )
 }
 
-export async function upsertConversation(input: UpsertConversationInput) {
+async function upsertConversationUnlocked(input: UpsertConversationInput) {
   const db = await getChatDatabase()
   const updatedAt = nowSec()
   const unread = input.unread ?? null
@@ -216,7 +216,7 @@ export async function upsertConversation(input: UpsertConversationInput) {
   )
 }
 
-export async function setConversationPinned(chatKey: string, pinned: boolean) {
+async function setConversationPinnedUnlocked(chatKey: string, pinned: boolean) {
   const db = await getChatDatabase()
   await db.runAsync(
     'UPDATE conversations SET pinned = ?, updated_at = ? WHERE chat_key = ?',
@@ -226,7 +226,7 @@ export async function setConversationPinned(chatKey: string, pinned: boolean) {
   )
 }
 
-export async function setConversationMuted(chatKey: string, muted: boolean) {
+async function setConversationMutedUnlocked(chatKey: string, muted: boolean) {
   const db = await getChatDatabase()
   await db.runAsync(
     'UPDATE conversations SET muted = ?, updated_at = ? WHERE chat_key = ?',
@@ -236,7 +236,7 @@ export async function setConversationMuted(chatKey: string, muted: boolean) {
   )
 }
 
-export async function setConversationUnread(chatKey: string, unread: number) {
+async function setConversationUnreadUnlocked(chatKey: string, unread: number) {
   const db = await getChatDatabase()
   await db.runAsync(
     'UPDATE conversations SET unread = ?, updated_at = ? WHERE chat_key = ?',
@@ -246,7 +246,7 @@ export async function setConversationUnread(chatKey: string, unread: number) {
   )
 }
 
-export async function bumpConversationUnread(chatKey: string) {
+async function bumpConversationUnreadUnlocked(chatKey: string) {
   const db = await getChatDatabase()
   await db.runAsync(
     'UPDATE conversations SET unread = unread + 1, updated_at = ? WHERE chat_key = ?',
@@ -255,7 +255,7 @@ export async function bumpConversationUnread(chatKey: string) {
   )
 }
 
-export async function insertMessage(message: WSMessage, chatKey = chatKeyFromMessage(message)) {
+async function insertMessageUnlocked(message: WSMessage, chatKey = chatKeyFromMessage(message)) {
   if (!message.id) return false
   const db = await getChatDatabase()
   const createdAt = normalizeCreatedAt(message.createdAt)
@@ -298,7 +298,7 @@ async function mergeStoredMessageText(message: WSMessage) {
   )
 }
 
-export async function updateMessageRecord(id: string, patch: Partial<WSMessage>) {
+async function updateMessageRecordUnlocked(id: string, patch: Partial<WSMessage>) {
   const db = await getChatDatabase()
   const current = await db.getFirstAsync<MessageRow>('SELECT * FROM messages WHERE id = ?', id)
   if (!current) return
@@ -327,7 +327,7 @@ export async function updateMessageRecord(id: string, patch: Partial<WSMessage>)
   )
 }
 
-export async function listMessagesAround(
+async function listMessagesAroundUnlocked(
   chatKey: string,
   createdAt: number,
   padding = 40
@@ -358,7 +358,7 @@ export async function listMessagesAround(
     .sort((a, b) => a.createdAt - b.createdAt)
 }
 
-export async function searchChatMessages(
+async function searchChatMessagesUnlocked(
   chatKey: string,
   filter: {
     keyword?: string
@@ -405,7 +405,7 @@ export async function searchChatMessages(
   return rows.map(rowToMessage)
 }
 
-export async function listChatMessageTimes(chatKey: string): Promise<number[]> {
+async function listChatMessageTimesUnlocked(chatKey: string): Promise<number[]> {
   const db = await getChatDatabase()
   const rows = await db.getAllAsync<{ created_at: number }>(
     'SELECT created_at FROM messages WHERE chat_key = ?',
@@ -414,7 +414,7 @@ export async function listChatMessageTimes(chatKey: string): Promise<number[]> {
   return rows.map(row => row.created_at)
 }
 
-export async function listMessages(
+async function listMessagesUnlocked(
   chatKey: string,
   options: { before?: number } = {}
 ): Promise<WSMessage[]> {
@@ -436,7 +436,7 @@ export async function listMessages(
   return rows.map(rowToMessage)
 }
 
-export async function getMessage(id: string): Promise<WSMessage | null> {
+async function getMessageUnlocked(id: string): Promise<WSMessage | null> {
   const db = await getChatDatabase()
   const row = await db.getFirstAsync<MessageRow>('SELECT * FROM messages WHERE id = ?', id)
   return row ? rowToMessage(row) : null
@@ -514,7 +514,7 @@ function laterPoint(
 }
 
 /** 历史接口的 fromId。清空后仍用清空前见过的最新消息，避免 fromId 退回 0。 */
-export async function getLatestMessageId(): Promise<string | 0> {
+async function getLatestMessageIdUnlocked(): Promise<string | 0> {
   const row = await latestMessagePoint()
   const cursor = await readHistoryCursor()
   if (!row.id && !cursor.id) return 0
@@ -525,7 +525,7 @@ export async function getLatestMessageId(): Promise<string | 0> {
 }
 
 /** 这条消息不晚于该会话清空时的最后一条，就不再入库、不再显示。 */
-export async function isClearedMessage(chatKey: string, messageId?: string, createdAt?: number) {
+async function isClearedMessageUnlocked(chatKey: string, messageId?: string, createdAt?: number) {
   if (!chatKey) return false
   const db = await getChatDatabase()
   const row = await db.getFirstAsync<{ cleared_message_id: string; cleared_message_at: number }>(
@@ -545,7 +545,7 @@ export async function isClearedMessage(chatKey: string, messageId?: string, crea
 }
 
 /** 删掉这个会话的本地消息，并记住清空位置，避免历史接口把它们拉回来。 */
-export async function clearChatMessages(chatKey: string) {
+async function clearChatMessagesUnlocked(chatKey: string) {
   if (!chatKey) return { id: '', createdAt: 0 }
   const db = await getChatDatabase()
   const cursor = laterPoint(await readHistoryCursor(), await latestMessagePoint())
@@ -589,7 +589,7 @@ export async function clearChatMessages(chatKey: string) {
   return boundary
 }
 
-export async function deleteConversationData(chatKey: string) {
+async function deleteConversationDataUnlocked(chatKey: string) {
   const db = await getChatDatabase()
   await db.withTransactionAsync(async () => {
     await db.runAsync('DELETE FROM messages WHERE chat_key = ?', chatKey)
@@ -598,7 +598,7 @@ export async function deleteConversationData(chatKey: string) {
 }
 
 /** 删掉和自己的私聊会话（peer 是当前用户，或 chat_key 为 member_自己_自己） */
-export async function deleteSelfConversations(userId: number) {
+async function deleteSelfConversationsUnlocked(userId: number) {
   const db = await getChatDatabase()
   const selfKey = `member_${userId}_${userId}`
   const rows = await db.getAllAsync<{ chat_key: string }>(
@@ -607,7 +607,7 @@ export async function deleteSelfConversations(userId: number) {
     selfKey
   )
   for (const row of rows) {
-    await deleteConversationData(row.chat_key)
+    await deleteConversationDataUnlocked(row.chat_key)
   }
   return rows.map(row => row.chat_key)
 }
@@ -630,7 +630,7 @@ function peerIdFromMessage(message: WSMessage, currentUserId?: number) {
 }
 
 /** 消息入库，并更新会话预览 / 未读 */
-export async function persistChatMessage(input: PersistChatMessageInput) {
+async function persistChatMessageUnlocked(input: PersistChatMessageInput) {
   const message: WSMessage = {
     ...input.message,
     createdAt: normalizeCreatedAt(input.message.createdAt),
@@ -639,11 +639,11 @@ export async function persistChatMessage(input: PersistChatMessageInput) {
   if (!message.id) {
     return { chatKey, inserted: false, message, skipped: false }
   }
-  if (await isClearedMessage(chatKey, message.id, message.createdAt)) {
+  if (await isClearedMessageUnlocked(chatKey, message.id, message.createdAt)) {
     return { chatKey, inserted: false, message, skipped: true }
   }
 
-  const inserted = await insertMessage(message, chatKey)
+  const inserted = await insertMessageUnlocked(message, chatKey)
   const isSelfChat =
     message.dtype === 'member' &&
     input.currentUserId != null &&
@@ -659,7 +659,7 @@ export async function persistChatMessage(input: PersistChatMessageInput) {
   const bumpUnread =
     (input.countUnread ?? true) && inserted && !isMine && input.activeChatKey !== chatKey
 
-  await upsertConversation({
+  await upsertConversationUnlocked({
     chatKey,
     dtype: message.dtype,
     peerId: peerIdFromMessage(message, input.currentUserId),
@@ -668,15 +668,15 @@ export async function persistChatMessage(input: PersistChatMessageInput) {
     lastMessage: previewFromMessage(message),
     lastTime: message.createdAt,
   })
-  if (bumpUnread) await bumpConversationUnread(chatKey)
+  if (bumpUnread) await bumpConversationUnreadUnlocked(chatKey)
   const signature = message.ctype === 'text' ? message.text?.signature?.trim() : ''
-  if (signature) await rememberLastTextSignature(chatKey, signature, message.createdAt)
+  if (signature) await rememberLastTextSignatureUnlocked(chatKey, signature, message.createdAt)
 
   return { chatKey, inserted, message }
 }
 
 /** 只在这条文字不早于已记下的文字时更新，图片和文件不会把 signature 清掉。 */
-export async function rememberLastTextSignature(
+async function rememberLastTextSignatureUnlocked(
   chatKey: string,
   signature: string,
   createdAt: number
@@ -697,7 +697,7 @@ export async function rememberLastTextSignature(
 }
 
 /** 密钥就绪后，把各会话最后一条文本预览改成解密后的原文。 */
-export async function refreshConversationTextPreviews() {
+async function refreshConversationTextPreviewsUnlocked() {
   const db = await getChatDatabase()
   const rows = await db.getAllAsync<MessageRow>(
     `SELECT m.* FROM messages m
@@ -724,3 +724,31 @@ export async function refreshConversationTextPreviews() {
   }
   return changed
 }
+
+function queued<T extends (...args: never[]) => Promise<unknown>>(fn: T): T {
+  return ((...args: Parameters<T>) => runExclusive(() => fn(...args))) as T
+}
+
+export const listConversations = queued(listConversationsUnlocked)
+export const getConversation = queued(getConversationUnlocked)
+export const setConversationDraft = queued(setConversationDraftUnlocked)
+export const upsertConversation = queued(upsertConversationUnlocked)
+export const setConversationPinned = queued(setConversationPinnedUnlocked)
+export const setConversationMuted = queued(setConversationMutedUnlocked)
+export const setConversationUnread = queued(setConversationUnreadUnlocked)
+export const bumpConversationUnread = queued(bumpConversationUnreadUnlocked)
+export const insertMessage = queued(insertMessageUnlocked)
+export const updateMessageRecord = queued(updateMessageRecordUnlocked)
+export const listMessagesAround = queued(listMessagesAroundUnlocked)
+export const searchChatMessages = queued(searchChatMessagesUnlocked)
+export const listChatMessageTimes = queued(listChatMessageTimesUnlocked)
+export const listMessages = queued(listMessagesUnlocked)
+export const getMessage = queued(getMessageUnlocked)
+export const getLatestMessageId = queued(getLatestMessageIdUnlocked)
+export const isClearedMessage = queued(isClearedMessageUnlocked)
+export const clearChatMessages = queued(clearChatMessagesUnlocked)
+export const deleteConversationData = queued(deleteConversationDataUnlocked)
+export const deleteSelfConversations = queued(deleteSelfConversationsUnlocked)
+export const persistChatMessage = queued(persistChatMessageUnlocked)
+export const rememberLastTextSignature = queued(rememberLastTextSignatureUnlocked)
+export const refreshConversationTextPreviews = queued(refreshConversationTextPreviewsUnlocked)

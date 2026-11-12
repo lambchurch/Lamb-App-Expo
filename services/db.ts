@@ -44,6 +44,28 @@ let dbName = CHAT_DB_NAME
 let opening: Promise<SQLite.SQLiteDatabase> | null = null
 let generation = 0
 let switchTask: Promise<SQLite.SQLiteDatabase> | null = null
+let exclusiveTail: Promise<void> = Promise.resolve()
+let exclusiveDepth = 0
+
+/**
+ * 串行执行数据库操作。expo-sqlite 的队列是并发的，关库和 finalize 叠在一起会直接 SIGSEGV。
+ * 这里不支持重入：已经占着锁的函数只能调用不排队的内部实现。
+ */
+export function runExclusive<T>(task: () => Promise<T>): Promise<T> {
+  const run = exclusiveTail.then(async () => {
+    exclusiveDepth += 1
+    try {
+      return await task()
+    } finally {
+      exclusiveDepth -= 1
+    }
+  })
+  exclusiveTail = run.then(
+    () => undefined,
+    () => undefined
+  )
+  return run
+}
 
 export function getChatDatabaseGeneration() {
   return generation
@@ -226,7 +248,8 @@ async function migrate(instance: SQLite.SQLiteDatabase) {
 }
 
 export async function getChatDatabase(duringSwitch = false): Promise<SQLite.SQLiteDatabase> {
-  if (switchTask && !duringSwitch) return switchTask
+  // 锁里的查询如果再等 switchTask，而 switch 正排在这把锁后面，就会死锁
+  if (switchTask && !duringSwitch && exclusiveDepth === 0) return switchTask
   if (db) return db
   if (opening) return opening
 
@@ -285,22 +308,21 @@ export async function getChatDatabase(duringSwitch = false): Promise<SQLite.SQLi
 /** 登录后按用户切换库；未传 userId 时用默认 `lamb-chat.db` */
 export function switchChatDatabase(userId?: number | string | null) {
   const nextName = chatDatabaseName(userId)
-  if (!switchTask && db && dbName === nextName) return Promise.resolve(db)
   if (switchTask) return switchTask.then(() => switchChatDatabase(userId))
 
-  const task = (async () => {
+  const task = runExclusive(async () => {
     if (db && dbName === nextName) return db
     dbName = nextName
-    await closeChatDatabase()
+    await closeChatDatabaseUnlocked()
     return await getChatDatabase(true)
-  })()
+  })
   switchTask = task
   return task.finally(() => {
     if (switchTask === task) switchTask = null
   })
 }
 
-export async function closeChatDatabase() {
+async function closeChatDatabaseUnlocked() {
   generation += 1
   const instance = db
   db = null
@@ -313,8 +335,16 @@ export async function closeChatDatabase() {
   }
 }
 
+export function closeChatDatabase() {
+  return runExclusive(closeChatDatabaseUnlocked)
+}
+
 /** 登出时关掉并删除当前用户库，避免会话残留给下一个人 */
-export async function resetChatDatabase() {
+export function resetChatDatabase() {
+  return runExclusive(resetChatDatabaseUnlocked)
+}
+
+async function resetChatDatabaseUnlocked() {
   const name = dbName
   const instance = db
   generation += 1
