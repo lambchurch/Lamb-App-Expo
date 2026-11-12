@@ -4,9 +4,11 @@ import { userLogout } from './user.slice'
 
 import {
   Conversation,
+  clearChatMessages,
   deleteConversationData,
   deleteSelfConversations,
   getConversation,
+  isClearedMessage,
   listConversations,
   listMessages,
   listMessagesAround,
@@ -56,6 +58,10 @@ interface MessagesState {
   activeChatKey: string | null
   activeChatMeta: { name?: string; avatar?: string } | null
   pendingDrafts: Record<string, string>
+  /** 清空位置：这个时间及之前的消息不再进入这个会话。 */
+  clearedMessageAt: Record<string, number>
+  /** 清空次数。进行中的历史读取如果是旧次数，结果直接丢掉。 */
+  clearedEpoch: Record<string, number>
 }
 
 const initialState: MessagesState = {
@@ -67,6 +73,16 @@ const initialState: MessagesState = {
   activeChatKey: null,
   activeChatMeta: null,
   pendingDrafts: {},
+  clearedMessageAt: {},
+  clearedEpoch: {},
+}
+
+function isKeptMessage(state: MessagesState, chatKey: string, message: WSMessage) {
+  const limit = state.clearedMessageAt[chatKey] || 0
+  if (!limit) return true
+  const createdAt =
+    message.createdAt > 1e12 ? Math.floor(message.createdAt / 1000) : message.createdAt
+  return createdAt > limit
 }
 
 function rememberTextSignature(state: MessagesState, chatKey: string, message: WSMessage) {
@@ -151,6 +167,7 @@ function mergeSyncedMessages(state: MessagesState, incoming?: WSMessage[]) {
       createdAt: raw.createdAt > 1e12 ? Math.floor(raw.createdAt / 1000) : raw.createdAt,
     }
     const chatKey = getChatKey(message.dtype, message.destination, message.source)
+    if (!isKeptMessage(state, chatKey, message)) return
     const list = grouped.get(chatKey)
     if (list) list.push(message)
     else grouped.set(chatKey, [message])
@@ -284,11 +301,13 @@ export const addMessage = createAsyncThunk(
     if (message.createdAt > 1e12) {
       message.createdAt = Math.floor(message.createdAt / 1000)
     }
-    dispatch(addMessageInMemory(message))
-
     const state = getState() as RootStateLike
     const currentUserId = payloadUserId ?? currentUserIdFromState(state)
     const chatKey = getChatKey(message.dtype, message.destination, message.source)
+    if (await isClearedMessage(chatKey, message.id, message.createdAt)) {
+      return { previews: state.messages.conversationPreviews, gen: state.messages.previewGen }
+    }
+    dispatch(addMessageInMemory(message))
     const peerId = peerIdFromMessage(message, currentUserId)
     const existing = state.messages.conversationPreviews.find(item => item.chatKey === chatKey)
     const activeMeta =
@@ -385,7 +404,7 @@ export const syncHistoryMessages = createAsyncThunk(
       const peerId = peerIdFromMessage(message, currentUserId)
       const existing = state.messages.conversationPreviews.find(item => item.chatKey === chatKey)
       const resolved = resolvePeerMeta(state, message.dtype, peerId)
-      await persistChatMessage({
+      const saved = await persistChatMessage({
         message,
         currentUserId,
         activeChatKey: state.messages.activeChatKey,
@@ -393,6 +412,7 @@ export const syncHistoryMessages = createAsyncThunk(
         avatar: existing?.avatar || resolved.avatar,
         countUnread: knownChats.has(chatKey),
       })
+      if (saved.skipped) continue
       syncedMessages.push(message)
     }
 
@@ -402,24 +422,27 @@ export const syncHistoryMessages = createAsyncThunk(
 
 export const loadChatHistory = createAsyncThunk(
   'messages/loadChatHistory',
-  async (chatKey: string) => ({
+  async (chatKey: string, { getState }) => ({
     chatKey,
+    epoch: (getState() as RootStateLike).messages.clearedEpoch[chatKey] || 0,
     messages: await listMessages(chatKey),
   })
 )
 
 export const loadOlderMessages = createAsyncThunk(
   'messages/loadOlderMessages',
-  async ({ chatKey, before }: { chatKey: string; before: number }) => ({
+  async ({ chatKey, before }: { chatKey: string; before: number }, { getState }) => ({
     chatKey,
+    epoch: (getState() as RootStateLike).messages.clearedEpoch[chatKey] || 0,
     messages: await listMessages(chatKey, { before }),
   })
 )
 
 export const loadMessagesAround = createAsyncThunk(
   'messages/loadMessagesAround',
-  async ({ chatKey, createdAt }: { chatKey: string; createdAt: number }) => ({
+  async ({ chatKey, createdAt }: { chatKey: string; createdAt: number }, { getState }) => ({
     chatKey,
+    epoch: (getState() as RootStateLike).messages.clearedEpoch[chatKey] || 0,
     messages: await listMessagesAround(chatKey, createdAt),
   })
 )
@@ -544,6 +567,20 @@ export const removeConversation = createAsyncThunk(
   }
 )
 
+export const clearChatHistory = createAsyncThunk(
+  'messages/clearChatHistory',
+  async (chatKey: string, { dispatch }) => {
+    const boundary = await clearChatMessages(chatKey)
+    dispatch(
+      clearConversationMessages({
+        chatKey,
+        clearedMessageAt: boundary.createdAt,
+      })
+    )
+    return await readPreviews(true)
+  }
+)
+
 const messagesSlice = createSlice({
   name: 'messages',
   initialState,
@@ -554,6 +591,7 @@ const messagesSlice = createSlice({
         msg.createdAt = Math.floor(msg.createdAt / 1000)
       }
       const chatKey = getChatKey(msg.dtype, msg.destination, msg.source)
+      if (!isKeptMessage(state, chatKey, msg)) return
       if (!state.conversations[chatKey]) {
         state.conversations[chatKey] = []
       }
@@ -570,18 +608,22 @@ const messagesSlice = createSlice({
     },
     setMessages: (state, action: PayloadAction<{ chatKey: string; messages: WSMessage[] }>) => {
       const { chatKey, messages } = action.payload
-      state.conversations[chatKey] = messages.map(m => ({
-        ...m,
-        createdAt: m.createdAt > 1e12 ? Math.floor(m.createdAt / 1000) : m.createdAt,
-      }))
+      state.conversations[chatKey] = messages
+        .filter(message => isKeptMessage(state, chatKey, message))
+        .map(m => ({
+          ...m,
+          createdAt: m.createdAt > 1e12 ? Math.floor(m.createdAt / 1000) : m.createdAt,
+        }))
       rememberTextSignatures(state, chatKey, state.conversations[chatKey])
     },
     prependMessages: (state, action: PayloadAction<{ chatKey: string; messages: WSMessage[] }>) => {
       const { chatKey, messages } = action.payload
-      const normalized = messages.map(m => ({
-        ...m,
-        createdAt: m.createdAt > 1e12 ? Math.floor(m.createdAt / 1000) : m.createdAt,
-      }))
+      const normalized = messages
+        .filter(message => isKeptMessage(state, chatKey, message))
+        .map(m => ({
+          ...m,
+          createdAt: m.createdAt > 1e12 ? Math.floor(m.createdAt / 1000) : m.createdAt,
+        }))
       if (state.conversations[chatKey]) {
         state.conversations[chatKey] = [...normalized, ...state.conversations[chatKey]]
       } else {
@@ -593,10 +635,21 @@ const messagesSlice = createSlice({
       delete state.conversations[action.payload]
       delete state.lastTextSignatures[action.payload]
     },
+    clearConversationMessages: (
+      state,
+      action: PayloadAction<{ chatKey: string; clearedMessageAt: number }>
+    ) => {
+      const { chatKey, clearedMessageAt } = action.payload
+      state.conversations[chatKey] = []
+      state.clearedEpoch[chatKey] = (state.clearedEpoch[chatKey] || 0) + 1
+      if (clearedMessageAt) state.clearedMessageAt[chatKey] = clearedMessageAt
+    },
     clearAllMessages: state => {
       state.conversations = {}
       state.lastTextSignatures = {}
       state.conversationPreviews = []
+      state.clearedMessageAt = {}
+      state.clearedEpoch = {}
       state.previewGen = nextPreviewGen()
       state.activeChatKey = null
       state.activeChatMeta = null
@@ -756,15 +809,19 @@ const messagesSlice = createSlice({
     builder.addCase(removeConversation.fulfilled, (state, action) => {
       applyPreviews(state, action.payload)
     })
+    builder.addCase(clearChatHistory.fulfilled, (state, action) => {
+      applyPreviews(state, action.payload)
+    })
     builder.addCase(loadChatHistory.fulfilled, (state, action) => {
-      const { chatKey, messages } = action.payload
+      const { chatKey, messages, epoch } = action.payload
+      if ((state.clearedEpoch[chatKey] || 0) !== epoch) return
       const existing = state.conversations[chatKey] || []
       const merged = new Map<string, WSMessage>()
       messages.forEach(m => {
-        if (m.id) merged.set(m.id, m)
+        if (m.id && isKeptMessage(state, chatKey, m)) merged.set(m.id, m)
       })
       existing.forEach(m => {
-        if (m.id) merged.set(m.id, m)
+        if (m.id && isKeptMessage(state, chatKey, m)) merged.set(m.id, m)
       })
       state.conversations[chatKey] = Array.from(merged.values()).sort(
         (a, b) => a.createdAt - b.createdAt
@@ -772,14 +829,15 @@ const messagesSlice = createSlice({
       rememberTextSignatures(state, chatKey, state.conversations[chatKey])
     })
     builder.addCase(loadMessagesAround.fulfilled, (state, action) => {
-      const { chatKey, messages } = action.payload
+      const { chatKey, messages, epoch } = action.payload
+      if ((state.clearedEpoch[chatKey] || 0) !== epoch) return
       const existing = state.conversations[chatKey] || []
       const merged = new Map<string, WSMessage>()
       existing.forEach(message => {
-        if (message.id) merged.set(message.id, message)
+        if (message.id && isKeptMessage(state, chatKey, message)) merged.set(message.id, message)
       })
       messages.forEach(message => {
-        if (message.id) merged.set(message.id, message)
+        if (message.id && isKeptMessage(state, chatKey, message)) merged.set(message.id, message)
       })
       state.conversations[chatKey] = Array.from(merged.values()).sort(
         (a, b) => a.createdAt - b.createdAt
@@ -787,11 +845,14 @@ const messagesSlice = createSlice({
       rememberTextSignatures(state, chatKey, state.conversations[chatKey])
     })
     builder.addCase(loadOlderMessages.fulfilled, (state, action) => {
-      const { chatKey, messages } = action.payload
+      const { chatKey, messages, epoch } = action.payload
+      if ((state.clearedEpoch[chatKey] || 0) !== epoch) return
       if (!messages.length) return
       const existing = state.conversations[chatKey] || []
       const ids = new Set(existing.map(m => m.id))
-      const incoming = messages.filter(m => m.id && !ids.has(m.id))
+      const incoming = messages.filter(
+        m => m.id && !ids.has(m.id) && isKeptMessage(state, chatKey, m)
+      )
       state.conversations[chatKey] = [...incoming, ...existing]
       rememberTextSignatures(state, chatKey, state.conversations[chatKey])
     })
@@ -811,6 +872,7 @@ export const {
   setMessages,
   prependMessages,
   clearConversation,
+  clearConversationMessages,
   clearAllMessages,
   setHistoryReady,
   setActiveChat,

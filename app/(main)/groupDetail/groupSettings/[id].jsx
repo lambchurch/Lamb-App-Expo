@@ -1,8 +1,9 @@
+import { Image } from 'expo-image'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo } from 'react'
-import { Image } from 'expo-image'
 import { TouchableOpacity, View, Text, ScrollView, Switch, Alert } from 'react-native'
 
+import ClearChatHistoryButton from '@/components/chat/ClearChatHistoryButton'
 import Icons from '@/components/common/Icons'
 import { useAppDispatch, useAppSelector } from '@/hooks'
 import { useQuitGroupMutation } from '@/services'
@@ -89,7 +90,6 @@ export default function FriendSettings() {
       />
 
       <ScrollView className="flex-1 bg-[#F5F5F5]">
-
         {/* 设置选项列表 */}
         <View className="bg-white mb-2">
           {/* 置顶聊天 */}
@@ -108,6 +108,8 @@ export default function FriendSettings() {
               thumbColor="#FFFFFF"
             />
           </TouchableOpacity>
+
+          <ClearChatHistoryButton chatKey={chatKey} />
 
           {/* 消息免打扰（可选） */}
           {/* <TouchableOpacity className="flex-row items-center justify-between px-4 py-4 border-b border-[#F0F0F0]">

@@ -442,13 +442,151 @@ export async function getMessage(id: string): Promise<WSMessage | null> {
   return row ? rowToMessage(row) : null
 }
 
-/** 本地最新一条消息 id，没有则返回 0，作为历史接口 fromId */
-export async function getLatestMessageId(): Promise<string | 0> {
+const HISTORY_CURSOR_KEY = 'history_from_id'
+const HISTORY_CURSOR_AT_KEY = 'history_from_at'
+
+export function messageIdRank(id?: string | number | null) {
+  const text = String(id ?? '').trim()
+  if (!/^\d+$/.test(text)) return null
+  try {
+    return BigInt(text)
+  } catch {
+    return null
+  }
+}
+
+function newerMessageId(current: string | 0, next: string | 0): string | 0 {
+  const left = messageIdRank(current)
+  const right = messageIdRank(next)
+  if (left != null && right != null) return left >= right ? String(current) : String(next)
+  if (left != null) return String(current)
+  if (right != null) return String(next)
+  if (current && current !== 0) return current
+  if (next && next !== 0) return next
+  return 0
+}
+
+async function readMeta(key: string) {
+  try {
+    const db = await getChatDatabase()
+    const row = await db.getFirstAsync<{ value: string }>(
+      'SELECT value FROM app_meta WHERE key = ?',
+      key
+    )
+    return row?.value || ''
+  } catch {
+    return ''
+  }
+}
+
+async function readHistoryCursor() {
+  const id = await readMeta(HISTORY_CURSOR_KEY)
+  const createdAt = Number(await readMeta(HISTORY_CURSOR_AT_KEY)) || 0
+  return { id, createdAt }
+}
+
+async function latestMessagePoint(chatKey?: string) {
   const db = await getChatDatabase()
-  const row = await db.getFirstAsync<{ id: string }>(
-    'SELECT id FROM messages ORDER BY created_at DESC, rowid DESC LIMIT 1'
+  const row = chatKey
+    ? await db.getFirstAsync<{ id: string; created_at: number }>(
+        `SELECT id, created_at FROM messages
+         WHERE chat_key = ?
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT 1`,
+        chatKey
+      )
+    : await db.getFirstAsync<{ id: string; created_at: number }>(
+        `SELECT id, created_at FROM messages
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT 1`
+      )
+  if (!row?.id) return { id: '', createdAt: 0 }
+  return { id: row.id, createdAt: normalizeCreatedAt(row.created_at) }
+}
+
+function laterPoint(
+  current: { id: string; createdAt: number },
+  next: { id: string; createdAt: number }
+) {
+  if (!next.id) return current
+  if (!current.id) return next
+  return next.createdAt >= current.createdAt ? next : current
+}
+
+/** 历史接口的 fromId。清空后仍用清空前见过的最新消息，避免 fromId 退回 0。 */
+export async function getLatestMessageId(): Promise<string | 0> {
+  const row = await latestMessagePoint()
+  const cursor = await readHistoryCursor()
+  if (!row.id && !cursor.id) return 0
+  if (!row.id) return cursor.id
+  if (!cursor.id) return row.id
+  if (cursor.createdAt > 0) return row.createdAt > cursor.createdAt ? row.id : cursor.id
+  return newerMessageId(row.id, cursor.id) || row.id
+}
+
+/** 这条消息不晚于该会话清空时的最后一条，就不再入库、不再显示。 */
+export async function isClearedMessage(chatKey: string, messageId?: string, createdAt?: number) {
+  if (!chatKey) return false
+  const db = await getChatDatabase()
+  const row = await db.getFirstAsync<{ cleared_message_id: string; cleared_message_at: number }>(
+    'SELECT cleared_message_id, cleared_message_at FROM conversations WHERE chat_key = ?',
+    chatKey
   )
-  return row?.id || 0
+  if (!row) return false
+  if (messageId && row.cleared_message_id && String(messageId) === String(row.cleared_message_id)) {
+    return true
+  }
+  const limit = Number(row.cleared_message_at) || 0
+  const at = createdAt ? normalizeCreatedAt(createdAt) : 0
+  if (limit > 0 && at <= limit) return true
+  const rank = messageIdRank(messageId)
+  const cleared = messageIdRank(row.cleared_message_id)
+  return cleared != null && rank != null && rank <= cleared
+}
+
+/** 删掉这个会话的本地消息，并记住清空位置，避免历史接口把它们拉回来。 */
+export async function clearChatMessages(chatKey: string) {
+  if (!chatKey) return { id: '', createdAt: 0 }
+  const db = await getChatDatabase()
+  const cursor = laterPoint(await readHistoryCursor(), await latestMessagePoint())
+  const previous = await db.getFirstAsync<{
+    cleared_message_id: string
+    cleared_message_at: number
+  }>('SELECT cleared_message_id, cleared_message_at FROM conversations WHERE chat_key = ?', chatKey)
+  const boundary = laterPoint(
+    {
+      id: previous?.cleared_message_id || '',
+      createdAt: Number(previous?.cleared_message_at) || 0,
+    },
+    await latestMessagePoint(chatKey)
+  )
+  await db.withTransactionAsync(async () => {
+    if (cursor.id) {
+      await db.runAsync(
+        `INSERT INTO app_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        HISTORY_CURSOR_KEY,
+        cursor.id
+      )
+      await db.runAsync(
+        `INSERT INTO app_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        HISTORY_CURSOR_AT_KEY,
+        String(cursor.createdAt || 0)
+      )
+    }
+    await db.runAsync('DELETE FROM messages WHERE chat_key = ?', chatKey)
+    await db.runAsync(
+      `UPDATE conversations
+       SET last_message = '', unread = 0, cleared_message_id = ?, cleared_message_at = ?, updated_at = ?
+       WHERE chat_key = ?`,
+      boundary.id,
+      boundary.createdAt || 0,
+      nowSec(),
+      chatKey
+    )
+  })
+  return boundary
 }
 
 export async function deleteConversationData(chatKey: string) {
@@ -499,7 +637,10 @@ export async function persistChatMessage(input: PersistChatMessageInput) {
   }
   const chatKey = chatKeyFromMessage(message)
   if (!message.id) {
-    return { chatKey, inserted: false, message }
+    return { chatKey, inserted: false, message, skipped: false }
+  }
+  if (await isClearedMessage(chatKey, message.id, message.createdAt)) {
+    return { chatKey, inserted: false, message, skipped: true }
   }
 
   const inserted = await insertMessage(message, chatKey)
