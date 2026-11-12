@@ -114,6 +114,20 @@ export function openGroupRecord(
   router.dismissTo(`/chats/groups/${group.id}?${params.toString()}`)
 }
 
+export function openFriendRecord(
+  friend: { id: string; name: string; avatar: string },
+  message: WSMessage
+) {
+  if (!message.id || !friend.id) return
+  const params = new URLSearchParams({
+    displayName: friend.name,
+    avatar: friend.avatar,
+    focusId: String(message.id),
+    focusAt: String(message.createdAt),
+  })
+  router.dismissTo(`/chats/friends/${friend.id}?${params.toString()}`)
+}
+
 export function ChatRecordRow({
   message,
   name,

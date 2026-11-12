@@ -21,6 +21,7 @@ const CATEGORIES = [
   { key: 'members', label: '群成员' },
   { key: 'date', label: '日期' },
   { key: 'media', label: '图片与视频' },
+  { key: 'files', label: '文件' },
 ] as const
 
 export default function GroupSearchScreen() {
@@ -48,12 +49,14 @@ export default function GroupSearchScreen() {
       return
     }
     let cancelled = false
-    searchChatMessages(chatKey, { keyword: text, ctypes: ['text'], limit: 100 }).then(rows => {
-      if (!cancelled) {
-        setResults(rows)
-        setLoadedKeyword(text)
+    searchChatMessages(chatKey, { keyword: text, ctypes: ['text', 'file'], limit: 100 }).then(
+      rows => {
+        if (!cancelled) {
+          setResults(rows)
+          setLoadedKeyword(text)
+        }
       }
-    })
+    )
     return () => {
       cancelled = true
     }
@@ -65,7 +68,9 @@ export default function GroupSearchScreen() {
         ? `/groupSearch/members/${groupId}`
         : key === 'date'
           ? `/groupSearch/calendar/${groupId}`
-          : `/groupSearch/media/${groupId}`
+          : key === 'media'
+            ? `/groupSearch/media/${groupId}`
+            : `/groupSearch/files/${groupId}`
     router.push({
       pathname,
       params: { name: group.name, avatar: group.avatar },
@@ -116,9 +121,9 @@ export default function GroupSearchScreen() {
       ) : (
         <View>
           <Text className="mb-8 mt-10 text-center text-[#b2b2b2]">快速搜索聊天内容</Text>
-          <View className="flex-row items-center justify-center">
+          <View className="flex-row flex-wrap items-center justify-center px-6">
             {CATEGORIES.map((item, index) => (
-              <View key={item.key} className="flex-row items-center">
+              <View key={item.key} className="mb-3 flex-row items-center">
                 {index > 0 ? <View className="mx-4 h-3.5 w-px bg-[#d8d8d8]" /> : null}
                 <Pressable onPress={() => openCategory(item.key)} hitSlop={8}>
                   <Text className="text-base text-[#576b95]">{item.label}</Text>

@@ -107,18 +107,16 @@ export default function FriendDetail() {
       },
     })
   }
-  const headerRightButtons = (
+  const headerRightButtons = isFriend ? (
     <View className="flex flex-row items-center space-x-4">
       <Pressable onPress={() => {}} hitSlop={8}>
         <Image style={{ width: 24, height: 24 }} source={require('@/assets/icons/sc.png')} />
       </Pressable>
-      {isFriend ? (
-        <Pressable onPress={goToFriendSetting} hitSlop={8}>
-          <Image style={{ width: 24, height: 24 }} source={require('@/assets/icons/setting.png')} />
-        </Pressable>
-      ) : null}
+      <Pressable onPress={goToFriendSetting} hitSlop={8}>
+        <Image style={{ width: 24, height: 24 }} source={require('@/assets/icons/setting.png')} />
+      </Pressable>
     </View>
-  )
+  ) : null
 
   return (
     <>
@@ -127,7 +125,8 @@ export default function FriendDetail() {
           ...screenOptionsHasTitleBack,
           title: '',
           headerRight: () => headerRightButtons,
-          unstable_headerRightItems: () => plainHeaderItems(headerRightButtons),
+          unstable_headerRightItems: () =>
+            headerRightButtons ? plainHeaderItems(headerRightButtons) : [],
         }}
       />
       <Modal
@@ -206,7 +205,19 @@ export default function FriendDetail() {
                 <Text className="text-xs text-[#313131]">语音通话</Text>
               </View>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => {}}>
+            <TouchableOpacity
+              onPress={() => {
+                router.push({
+                  pathname: `/friendSearch/${memberId}`,
+                  params: {
+                    displayName: String(
+                      Array.isArray(displayName) ? displayName[0] : displayName || '好友'
+                    ),
+                    avatar: avatarUri,
+                  },
+                })
+              }}
+            >
               <View className="flex items-center space-x-2">
                 <Image
                   style={{ width: 24, height: 24, tintColor: '#000', marginBottom: 5 }}

@@ -33,6 +33,7 @@ import {
   addMessage,
   updateMessage,
   loadOlderMessages,
+  loadMessagesAround,
 } from '@/store/slices/messages.slice'
 import { WSMessage, SendMessagePayload, encodeMediaExtra, encodeVideoExtra } from '@/types/message'
 import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
@@ -57,7 +58,15 @@ import {
 const EMPTY_MESSAGES: WSMessage[] = []
 
 export default function ChatScreen() {
-  const { id, displayName: friendName, avatar: friendAvatar } = useLocalSearchParams()
+  const {
+    id,
+    displayName: friendName,
+    avatar: friendAvatar,
+    focusId,
+    focusAt,
+  } = useLocalSearchParams()
+  const focusMessageId = String(Array.isArray(focusId) ? focusId[0] : focusId || '')
+  const focusCreatedAt = Number(Array.isArray(focusAt) ? focusAt[0] : focusAt)
   const friendId = Number(id)
   const dispatch = useAppDispatch()
   const { userInfo } = useUserInfo()
@@ -153,6 +162,12 @@ export default function ChatScreen() {
   const userDraggedRef = useRef(false)
   const offsetRef = useRef(0)
   const blockHistoryRef = useRef(false)
+  const pendingFocusId = useRef('')
+  const consumedFocusId = useRef('')
+  const skipBottomScroll = useRef(false)
+  if (focusMessageId && consumedFocusId.current !== focusMessageId) {
+    pendingFocusId.current = focusMessageId
+  }
 
   useEffect(() => {
     hasMoreRef.current = true
@@ -170,13 +185,13 @@ export default function ChatScreen() {
       timers = []
     }
     const scroll = () => {
-      if (blockHistoryRef.current) return
+      if (blockHistoryRef.current || skipBottomScroll.current) return
       if (!stickToBottomRef.current && !pinKeyboardRef.current) return
       stickToBottomRef.current = true
       flashListRef.current?.scrollToEnd({ animated: false })
     }
     const arm = () => {
-      if (blockHistoryRef.current) return
+      if (blockHistoryRef.current || skipBottomScroll.current) return
       if (!stickToBottomRef.current && !pinKeyboardRef.current) return
       pinKeyboardRef.current = true
       clearTimers()
@@ -205,6 +220,31 @@ export default function ChatScreen() {
   }, [])
 
   useEffect(() => {
+    if (!focusMessageId || !chatKey || !Number.isFinite(focusCreatedAt)) return
+    if (consumedFocusId.current === focusMessageId) return
+    dispatch(loadMessagesAround({ chatKey, createdAt: focusCreatedAt }))
+  }, [chatKey, dispatch, focusCreatedAt, focusMessageId])
+
+  useEffect(() => {
+    const targetId = pendingFocusId.current
+    if (!targetId) return
+    const index = messages.findIndex(message => String(message.id) === targetId)
+    if (index < 0) return
+    pendingFocusId.current = ''
+    consumedFocusId.current = targetId
+    skipBottomScroll.current = true
+    const frame = requestAnimationFrame(() => {
+      flashListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 })
+      setHighlightId(targetId)
+      if (highlightTimer.current) clearTimeout(highlightTimer.current)
+      highlightTimer.current = setTimeout(() => setHighlightId(null), 1600)
+    })
+    router.setParams({ focusId: '', focusAt: '' })
+    return () => cancelAnimationFrame(frame)
+  }, [messages])
+
+  useEffect(() => {
+    if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) return
     if (!lastMessageId) return
     if (!didInitialScrollRef.current) {
       flashListRef.current?.scrollToEnd({ animated: false })
@@ -218,13 +258,14 @@ export default function ChatScreen() {
         flashListRef.current?.scrollToEnd({ animated: true })
       }
     }
-  }, [lastMessageId])
+  }, [focusMessageId, lastMessageId])
 
   useEffect(() => {
+    if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) return
     if (!messages.length || userDraggedRef.current || blockHistoryRef.current) return
     if (!stickToBottomRef.current) return
     flashListRef.current?.scrollToEnd({ animated: false })
-  }, [messages.length])
+  }, [focusMessageId, messages.length])
 
   const handleQuote = useCallback((message: WSMessage) => {
     setQuotedMessage(message)
@@ -906,10 +947,15 @@ export default function ChatScreen() {
   useFocusEffect(
     useCallback(() => {
       blockHistoryRef.current = false
+      if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) {
+        if (skipBottomScroll.current && !focusMessageId && !pendingFocusId.current) {
+          skipBottomScroll.current = false
+        }
+      }
       return () => {
         blockHistoryRef.current = true
       }
-    }, [])
+    }, [focusMessageId])
   )
 
   const goToFriendSetting = () => {
@@ -996,9 +1042,15 @@ export default function ChatScreen() {
               estimatedItemSize={80}
               scrollsToTop={false}
               onLayout={() => {
-                if (!pinKeyboardRef.current || blockHistoryRef.current) return
+                if (!pinKeyboardRef.current || blockHistoryRef.current || skipBottomScroll.current)
+                  return
                 requestAnimationFrame(() => {
-                  if (!pinKeyboardRef.current || blockHistoryRef.current) return
+                  if (
+                    !pinKeyboardRef.current ||
+                    blockHistoryRef.current ||
+                    skipBottomScroll.current
+                  )
+                    return
                   stickToBottomRef.current = true
                   flashListRef.current?.scrollToEnd({ animated: false })
                 })
@@ -1038,6 +1090,7 @@ export default function ChatScreen() {
                   })
                   return
                 }
+                if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) return
                 if (!didInitialScrollRef.current && messages.length) {
                   flashListRef.current?.scrollToEnd({ animated: false })
                 }
