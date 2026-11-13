@@ -1,5 +1,6 @@
+import { useFocusEffect } from 'expo-router'
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition'
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
   PanResponder,
   Pressable,
@@ -151,10 +152,12 @@ export function useVoiceHold({
 
   onSendVoiceRef.current = onSendVoice
   onSendTextRef.current = onSendText
-  editBridge = {
+  const bridgeRef = useRef<EditBridge>({
     sendText: text => onSendTextRef.current?.(text),
     sendVoice: voice => onSendVoiceRef.current?.(voice),
-  }
+  })
+  const focusedRef = useRef(false)
+  if (focusedRef.current) editBridge = bridgeRef.current
 
   const hide = () => {
     voiceHoldGate.active = false
@@ -341,20 +344,45 @@ export function useVoiceHold({
     onSendVoiceRef.current?.({ uri, duration })
   }
 
-  useEffect(() => {
-    return () => {
-      if (shortTimerRef.current) clearTimeout(shortTimerRef.current)
-      if (!voiceHoldGate.active && !startedModuleRef.current) return
-      voiceHoldGate.active = false
+  const dismissRef = useRef(() => {})
+  dismissRef.current = () => {
+    if (shortTimerRef.current) {
+      clearTimeout(shortTimerRef.current)
+      shortTimerRef.current = null
+    }
+    const moduleRunning = startedModuleRef.current
+    sessionRef.current += 1
+    voiceHoldGate.active = false
+    holdingRef.current = false
+    startedModuleRef.current = false
+    setHolding(false)
+    if (moduleRunning) {
       try {
         ExpoSpeechRecognitionModule.abort()
       } catch {
         // module already stopped
       }
-      updateVoiceOverlay({ ...idleOverlay })
-      editBridge = null
+    }
+    updateVoiceOverlay({ ...idleOverlay })
+    if (editBridge === bridgeRef.current) editBridge = null
+  }
+
+  useEffect(() => {
+    return () => {
+      dismissRef.current()
     }
   }, [])
+
+  useFocusEffect(
+    useCallback(() => {
+      focusedRef.current = true
+      editBridge = bridgeRef.current
+      return () => {
+        focusedRef.current = false
+        dismissRef.current()
+      }
+    }, [])
+  )
 
   const panResponder = useRef(
     PanResponder.create({

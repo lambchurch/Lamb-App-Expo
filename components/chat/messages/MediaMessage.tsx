@@ -497,11 +497,20 @@ function VideoPreview({
             <Text style={styles.saveHintText}>{hint}</Text>
           </View>
         ) : null}
-        <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+        <TouchableOpacity
+          style={[styles.closeBtn, Platform.OS === 'ios' ? { top: insets.top + 48 } : null]}
+          onPress={onClose}
+          hitSlop={12}
+        >
           <Icons.Ionicons name="close" size={28} color="#fff" />
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.saveBtn, { bottom: Math.max(insets.bottom, 16) + 12 }]}
+          style={[
+            styles.saveBtn,
+            {
+              bottom: insets.bottom + (Platform.OS === 'ios' ? 72 : 80),
+            },
+          ]}
           onPress={saveToAlbum}
           activeOpacity={0.7}
           hitSlop={12}
@@ -989,7 +998,7 @@ const styles = StyleSheet.create({
   },
   closeBtn: {
     position: 'absolute',
-    top: Platform.OS === 'ios' ? 56 : 40,
+    top: 40,
     right: 16,
     zIndex: 10,
   },
