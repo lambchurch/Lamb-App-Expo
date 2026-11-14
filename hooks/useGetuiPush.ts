@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { AppState } from 'react-native'
 
 import { useAppSelector } from './useRedux'
 
@@ -9,6 +10,7 @@ import {
   setGetuiDeviceBindEnabled,
   startGetuiAfterConsent,
   subscribeGetuiEvents,
+  resyncAppIconBadge,
   syncAppIconBadge,
 } from '@/services/getui'
 
@@ -46,4 +48,11 @@ export function useGetuiPush() {
   useEffect(() => {
     syncAppIconBadge(unreadTotal)
   }, [unreadTotal])
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', next => {
+      if (next === 'active') resyncAppIconBadge()
+    })
+    return () => sub.remove()
+  }, [])
 }

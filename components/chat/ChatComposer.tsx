@@ -11,7 +11,6 @@ import {
   NativeModules,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -21,13 +20,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Toast from 'react-native-toast-message'
 
+import EmojiPanel from '@/components/chat/EmojiPanel'
 import {
   useVoiceHold,
   voiceHoldGate,
   type VoiceSendPayload,
 } from '@/components/chat/VoiceRecordOverlay'
 import Icons from '@/components/common/Icons'
-import { emojis } from '@/components/emojis'
 import {
   ClipboardDraftImage,
   clipboardDraftFromPayload,
@@ -101,8 +100,11 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
   valueRef.current = value
   onChangeTextRef.current = onChangeText
 
-  const showExpand = measuredHeight > TWO_LINE_HEIGHT + 1
-  const contentLines = value ? measuredHeight : LINE_HEIGHT
+  const textHeight = value
+    ? Math.max(measuredHeight, value.split('\n').length * LINE_HEIGHT)
+    : LINE_HEIGHT
+  const showExpand = textHeight > TWO_LINE_HEIGHT + 1
+  const contentLines = textHeight
   const visibleHeight = Math.min(
     MAX_BOX_HEIGHT,
     Math.max(MIN_BOX_HEIGHT, contentLines + INPUT_PAD_Y * 2)
@@ -317,8 +319,9 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
                 }}
                 onLayout={event => {
                   const next = Math.ceil(event.nativeEvent.layout.height)
-                  if (next < LINE_HEIGHT || next > LINE_HEIGHT * 8) return
-                  setMeasuredHeight(prev => (prev === next ? prev : next))
+                  if (next < LINE_HEIGHT) return
+                  const capped = Math.min(next, LINE_HEIGHT * 40)
+                  setMeasuredHeight(prev => (prev === capped ? prev : capped))
                 }}
               >
                 {value || ' '}
@@ -476,30 +479,11 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
           </View>
 
           {showOverlayEmoji ? (
-            <View style={{ maxHeight: 220, paddingBottom: Math.max(insets.bottom, 8) }}>
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ paddingHorizontal: 8 }}
-              >
-                <View className="flex-row flex-wrap">
-                  {emojis.map((emoji, index) => (
-                    <TouchableOpacity
-                      key={`${emoji}-${index}`}
-                      onPress={() => insertEmoji(emoji)}
-                      style={{
-                        width: '12.5%',
-                        aspectRatio: 1,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Text className="text-2xl">{emoji}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </ScrollView>
-            </View>
+            <EmojiPanel
+              style={{ height: 220, paddingBottom: Math.max(insets.bottom, 8) }}
+              keyboardShouldPersistTaps="handled"
+              onSelect={insertEmoji}
+            />
           ) : null}
         </KeyboardAvoidingView>
       </Modal>

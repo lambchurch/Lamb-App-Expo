@@ -1,5 +1,4 @@
 import { FlashList } from '@shopify/flash-list'
-import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useState, useRef, useMemo, useCallback, useEffect } from 'react'
@@ -9,7 +8,6 @@ import {
   View,
   Text,
   TextInput,
-  ScrollView,
   KeyboardAvoidingView,
   Platform,
   Alert,
@@ -19,12 +17,13 @@ import Toast from 'react-native-toast-message'
 import { v4 as uuidv4 } from 'uuid'
 
 import ChatComposer from '@/components/chat/ChatComposer'
+import EmojiPanel from '@/components/chat/EmojiPanel'
 import { MessageActionMenuProvider } from '@/components/chat/MessageActionMenu'
 import MessageBubble from '@/components/chat/MessageBubble'
+import MoreActionPanel from '@/components/chat/MoreActionPanel'
 import QuoteDraftBar from '@/components/chat/QuoteDraftBar'
 import { type VoiceSendPayload } from '@/components/chat/VoiceRecordOverlay'
 import Icons from '@/components/common/Icons'
-import { emojis } from '@/components/emojis'
 import { useBindActiveChat, useChatDraft, useKeyboardHeight, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
@@ -1208,122 +1207,11 @@ export default function GroupChatScreen() {
               />
 
               {showEmojiPanel && (
-                <View className="bg-white py-2" style={{ height: panelHeight }}>
-                  <ScrollView
-                    style={{ flex: 1 }}
-                    showsVerticalScrollIndicator={false}
-                    contentContainerStyle={{ paddingHorizontal: 2 }}
-                  >
-                    <View className="flex-row flex-wrap" style={{ width: '100%' }}>
-                      {emojis.map((emoji, index) => (
-                        <TouchableOpacity
-                          key={index}
-                          className="p-2"
-                          onPress={() => handleEmojiSelect(emoji)}
-                          style={{
-                            width: '12.5%',
-                            aspectRatio: 1,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <Text className="text-2xl">{emoji}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  </ScrollView>
-                </View>
+                <EmojiPanel style={{ height: panelHeight }} onSelect={handleEmojiSelect} />
               )}
 
               {showMorePanel && (
-                <View className="bg-white py-6" style={{ height: panelHeight }}>
-                  <View className="flex-row flex-wrap justify-space-between">
-                    <TouchableOpacity
-                      className="items-center mb-4"
-                      style={{ width: '25%' }}
-                      onPress={() => handleMoreAction('album')}
-                    >
-                      <View
-                        className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                        style={{ width: 60, height: 60 }}
-                      >
-                        <Image
-                          source={require('@/assets/images/icon-images.png')}
-                          style={{ width: 28, height: 25 }}
-                        />
-                      </View>
-                      <Text className="text-xs text-[#9B9B9B]">相册</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      className="items-center mb-4"
-                      style={{ width: '25%' }}
-                      onPress={() => handleMoreAction('camera')}
-                    >
-                      <View
-                        className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                        style={{ width: 60, height: 60 }}
-                      >
-                        <Image
-                          source={require('@/assets/images/icon-camera.png')}
-                          style={{ width: 26, height: 26 }}
-                        />
-                      </View>
-                      <Text className="text-xs text-[#9B9B9B]">相机</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      className="items-center mb-4"
-                      style={{ width: '25%' }}
-                      onPress={() => handleMoreAction('file')}
-                    >
-                      <View
-                        className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                        style={{ width: 60, height: 60 }}
-                      >
-                        <Image
-                          source={require('@/assets/images/icon-folder.png')}
-                          style={{ width: 28, height: 25 }}
-                        />
-                      </View>
-                      <Text className="text-xs text-[#9B9B9B]">文件</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      className="items-center mb-4"
-                      style={{ width: '25%' }}
-                      onPress={() => handleMoreAction('voiceCall')}
-                    >
-                      <View
-                        className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                        style={{ width: 60, height: 60 }}
-                      >
-                        <Image
-                          source={require('@/assets/images/icon-phone.png')}
-                          style={{ width: 28, height: 25 }}
-                        />
-                      </View>
-                      <Text className="text-xs text-[#9B9B9B]">语音通话</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      className="items-center mb-4"
-                      style={{ width: '25%' }}
-                      onPress={() => handleMoreAction('live')}
-                    >
-                      <View
-                        className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                        style={{ width: 60, height: 60 }}
-                      >
-                        <Image
-                          source={require('@/assets/images/icon-play-circle.png')}
-                          style={{ width: 28, height: 25 }}
-                        />
-                      </View>
-                      <Text className="text-xs text-[#9B9B9B]">发送直播</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+                <MoreActionPanel style={{ height: panelHeight }} onSelect={handleMoreAction} />
               )}
             </View>
           </View>

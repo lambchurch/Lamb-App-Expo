@@ -35,6 +35,8 @@ let lastBoundCid = ''
 let lastBoundAuthToken = ''
 let bindInFlightCid = ''
 let bindEnabled = true
+let lastBadge = 0
+let badgeResyncTimers: ReturnType<typeof setTimeout>[] = []
 
 type GetuiListener = { remove: () => void }
 
@@ -134,20 +136,34 @@ export function getLastGetuiCid() {
   return lastCid
 }
 
-export function syncAppIconBadge(count: number) {
-  const n = Math.max(0, Math.floor(Number(count) || 0))
+function applyAppIconBadge(count: number) {
   try {
     if (isNativeGetuiAvailable()) {
-      if (n <= 0) Getui.resetBadge()
-      else Getui.setBadge(n)
+      if (count <= 0) Getui.resetBadge()
+      else Getui.setBadge(count)
     }
   } catch {
     // 个推未编译进当前包时忽略
   }
   try {
-    NativeModules.GetuiBootstrap?.setIconBadge?.(n)
+    NativeModules.GetuiBootstrap?.setIconBadge?.(count)
   } catch {
     // 旧包没有 setIconBadge
+  }
+}
+
+export function syncAppIconBadge(count: number) {
+  lastBadge = Math.max(0, Math.floor(Number(count) || 0))
+  applyAppIconBadge(lastBadge)
+}
+
+/** 通知点击后个推会按 payload 再写一次角标，未读数没变时这里补一次覆盖。 */
+export function resyncAppIconBadge() {
+  badgeResyncTimers.forEach(clearTimeout)
+  badgeResyncTimers = []
+  applyAppIconBadge(lastBadge)
+  for (const delay of [400, 1200]) {
+    badgeResyncTimers.push(setTimeout(() => applyAppIconBadge(lastBadge), delay))
   }
 }
 
@@ -271,6 +287,7 @@ function handleAndroidNotification(params: GetuiRemoteNotification, onCid?: (cid
       break
     case 'notificationClicked':
       handleClickPayload(params)
+      resyncAppIconBadge()
       break
     case 'payload':
       if (AppState.currentState !== 'active') {
@@ -298,6 +315,7 @@ function handleIosEvent(eventName: string, message: unknown, onCid?: (cid: strin
     case 'GeTuiSdkDidReceiveNotification':
     case 'clickRemoteNotification':
       handleClickPayload(message)
+      resyncAppIconBadge()
       break
     case 'GeTuiSdkDidReceiveSlience':
       if (AppState.currentState !== 'active') {
