@@ -76,6 +76,13 @@ function addMetaData(application, name, value) {
   })
 }
 
+function removeMetaData(application, name) {
+  if (!application['meta-data']) return
+  application['meta-data'] = application['meta-data'].filter(
+    item => item.$?.['android:name'] !== name
+  )
+}
+
 function addGetuiQuery(androidManifest) {
   const manifest = androidManifest.manifest
   manifest.queries = manifest.queries || [{}]
@@ -132,10 +139,44 @@ function withGetuiMaven(config) {
         manifestPlaceholders["GETUI_VIVO_APPID"] = findProperty("GETUI_VIVO_APPID") ?: System.getenv("GETUI_VIVO_APPID") ?: ""
         manifestPlaceholders["GETUI_VIVO_APPKEY"] = findProperty("GETUI_VIVO_APPKEY") ?: System.getenv("GETUI_VIVO_APPKEY") ?: ""
         manifestPlaceholders["GETUI_MEIZU_APPID"] = findProperty("GETUI_MEIZU_APPID") ?: System.getenv("GETUI_MEIZU_APPID") ?: ""
-        manifestPlaceholders["GETUI_MEIZU_APPKEY"] = findProperty("GETUI_MEIZU_APPKEY") ?: System.getenv("GETUI_MEIZU_APPKEY") ?: ""`,
+        manifestPlaceholders["GETUI_MEIZU_APPKEY"] = findProperty("GETUI_MEIZU_APPKEY") ?: System.getenv("GETUI_MEIZU_APPKEY") ?: ""
+        manifestPlaceholders["HUAWEI_APP_ID"] = "appid=" + (findProperty("GETUI_HUAWEI_APPID") ?: System.getenv("GETUI_HUAWEI_APPID") ?: "")
+        manifestPlaceholders["HONOR_APP_ID"] = findProperty("GETUI_HONOR_APPID") ?: System.getenv("GETUI_HONOR_APPID") ?: ""
+        manifestPlaceholders["XIAOMI_APP_ID"] = findProperty("GETUI_XIAOMI_APPID") ?: System.getenv("GETUI_XIAOMI_APPID") ?: ""
+        manifestPlaceholders["XIAOMI_APP_KEY"] = findProperty("GETUI_XIAOMI_APPKEY") ?: System.getenv("GETUI_XIAOMI_APPKEY") ?: ""
+        manifestPlaceholders["OPPO_APP_KEY"] = findProperty("GETUI_OPPO_APPKEY") ?: System.getenv("GETUI_OPPO_APPKEY") ?: ""
+        manifestPlaceholders["OPPO_APP_SECRET"] = findProperty("GETUI_OPPO_APPSECRET") ?: System.getenv("GETUI_OPPO_APPSECRET") ?: ""
+        manifestPlaceholders["VIVO_APP_ID"] = findProperty("GETUI_VIVO_APPID") ?: System.getenv("GETUI_VIVO_APPID") ?: ""
+        manifestPlaceholders["VIVO_APP_KEY"] = findProperty("GETUI_VIVO_APPKEY") ?: System.getenv("GETUI_VIVO_APPKEY") ?: ""
+        manifestPlaceholders["MEIZU_APP_ID"] = findProperty("GETUI_MEIZU_APPID") ?: System.getenv("GETUI_MEIZU_APPID") ?: ""
+        manifestPlaceholders["MEIZU_APP_KEY"] = findProperty("GETUI_MEIZU_APPKEY") ?: System.getenv("GETUI_MEIZU_APPKEY") ?: ""`,
         tag: 'getui-placeholders',
         comment: '//',
         anchor: /versionName .*/,
+        offset: 1,
+      })
+      if (merged.didMerge) contents = merged.contents
+    }
+
+    if (
+      contents.includes('GETUI_APPID') &&
+      !contents.includes('manifestPlaceholders["HUAWEI_APP_ID"]')
+    ) {
+      const merged = mergeContents({
+        src: contents,
+        newSrc: `        manifestPlaceholders["HUAWEI_APP_ID"] = "appid=" + (findProperty("GETUI_HUAWEI_APPID") ?: System.getenv("GETUI_HUAWEI_APPID") ?: "")
+        manifestPlaceholders["HONOR_APP_ID"] = findProperty("GETUI_HONOR_APPID") ?: System.getenv("GETUI_HONOR_APPID") ?: ""
+        manifestPlaceholders["XIAOMI_APP_ID"] = findProperty("GETUI_XIAOMI_APPID") ?: System.getenv("GETUI_XIAOMI_APPID") ?: ""
+        manifestPlaceholders["XIAOMI_APP_KEY"] = findProperty("GETUI_XIAOMI_APPKEY") ?: System.getenv("GETUI_XIAOMI_APPKEY") ?: ""
+        manifestPlaceholders["OPPO_APP_KEY"] = findProperty("GETUI_OPPO_APPKEY") ?: System.getenv("GETUI_OPPO_APPKEY") ?: ""
+        manifestPlaceholders["OPPO_APP_SECRET"] = findProperty("GETUI_OPPO_APPSECRET") ?: System.getenv("GETUI_OPPO_APPSECRET") ?: ""
+        manifestPlaceholders["VIVO_APP_ID"] = findProperty("GETUI_VIVO_APPID") ?: System.getenv("GETUI_VIVO_APPID") ?: ""
+        manifestPlaceholders["VIVO_APP_KEY"] = findProperty("GETUI_VIVO_APPKEY") ?: System.getenv("GETUI_VIVO_APPKEY") ?: ""
+        manifestPlaceholders["MEIZU_APP_ID"] = findProperty("GETUI_MEIZU_APPID") ?: System.getenv("GETUI_MEIZU_APPID") ?: ""
+        manifestPlaceholders["MEIZU_APP_KEY"] = findProperty("GETUI_MEIZU_APPKEY") ?: System.getenv("GETUI_MEIZU_APPKEY") ?: ""`,
+        tag: 'getui-vendor-placeholders',
+        comment: '//',
+        anchor: /manifestPlaceholders\["GETUI_MEIZU_APPKEY"\].*/,
         offset: 1,
       })
       if (merged.didMerge) contents = merged.contents
@@ -166,6 +207,23 @@ function withGetuiMaven(config) {
   })
 }
 
+function ensureReceiver(application, name) {
+  application.receiver = application.receiver || []
+  const existing = application.receiver.find(item => item.$?.['android:name'] === name)
+  if (existing) {
+    existing.$['android:exported'] = 'true'
+    existing.$['tools:node'] = 'merge'
+    return
+  }
+  application.receiver.push({
+    $: {
+      'android:name': name,
+      'android:exported': 'true',
+      'tools:node': 'merge',
+    },
+  })
+}
+
 function withGetuiAndroidManifest(config, props) {
   return withAndroidManifest(config, config => {
     const androidManifest = config.modResults
@@ -177,21 +235,22 @@ function withGetuiAndroidManifest(config, props) {
     const application = androidManifest.manifest.application?.[0]
     if (application) {
       addMetaData(application, 'GETUI_APPID', '${GETUI_APPID}')
-      const { vendors } = props
-      addMetaData(
-        application,
+      ;[
         'com.huawei.hms.client.appid',
-        vendors.huaweiAppId ? `appid=${vendors.huaweiAppId}` : undefined
-      )
-      addMetaData(application, 'com.hihonor.push.app_id', vendors.honorAppId)
-      addMetaData(application, 'MIPUSH_APPID', vendors.xiaomiAppId)
-      addMetaData(application, 'MIPUSH_APPKEY', vendors.xiaomiAppKey)
-      addMetaData(application, 'OPPO_APPKEY', vendors.oppoAppKey)
-      addMetaData(application, 'OPPO_APPSECRET', vendors.oppoAppSecret)
-      addMetaData(application, 'com.vivo.push.app_id', vendors.vivoAppId)
-      addMetaData(application, 'com.vivo.push.api_key', vendors.vivoAppKey)
-      addMetaData(application, 'MEIZU_APPID', vendors.meizuAppId)
-      addMetaData(application, 'MEIZU_APPKEY', vendors.meizuAppKey)
+        'com.hihonor.push.app_id',
+        'MIPUSH_APPID',
+        'MIPUSH_APPKEY',
+        'OPPO_APPKEY',
+        'OPPO_APPSECRET',
+        'com.vivo.push.app_id',
+        'com.vivo.push.api_key',
+        'MEIZU_APPID',
+        'MEIZU_APPKEY',
+      ].forEach(name => removeMetaData(application, name))
+      if (props?.vendors?.huaweiAppId) {
+        ensureReceiver(application, 'com.huawei.hms.support.api.push.PushMsgReceiver')
+        ensureReceiver(application, 'com.huawei.hms.support.api.push.PushReceiver')
+      }
     }
     return config
   })
