@@ -1,5 +1,10 @@
+import {
+  createAudioPlayer,
+  setAudioModeAsync,
+  type AudioPlayer,
+  type AudioStatus,
+} from 'expo-audio'
 import * as FileSystem from 'expo-file-system/legacy'
-import { createVideoPlayer, type VideoPlayer } from 'expo-video'
 import Toast from 'react-native-toast-message'
 
 type Snapshot = {
@@ -10,7 +15,9 @@ type Snapshot = {
 
 type Listener = (snapshot: Snapshot) => void
 
-let player: VideoPlayer | null = null
+const KNOWN_EXTS = ['wav', 'caf', 'm4a', 'mp3', 'aac', 'mp4']
+
+let player: AudioPlayer | null = null
 let currentId: string | null = null
 let currentUrl: string | null = null
 let playing = false
@@ -33,45 +40,35 @@ function resetToStart() {
   try {
     if (!player) return
     player.pause()
-    player.currentTime = 0
+    void player.seekTo(0)
   } catch {
     // player already released
   }
 }
 
-function attach(next: VideoPlayer) {
+function attach(next: AudioPlayer) {
   next.loop = false
   next.muted = false
   next.volume = 1
-  next.audioMixingMode = 'doNotMix'
-  next.timeUpdateEventInterval = 0.1
-  next.addListener('timeUpdate', ({ currentTime }) => {
-    const duration = next.duration
-    if (!playing || switching || !Number.isFinite(duration) || duration <= 0) return
-    progress = Math.min(1, Math.max(0, currentTime / duration))
+  next.addListener('playbackStatusUpdate', (status: AudioStatus) => {
+    if (status.error) {
+      playing = false
+      progress = 0
+      emit()
+      Toast.show({ type: 'error', text2: '语音播放失败' })
+      return
+    }
+    if (status.didJustFinish) {
+      if (switching) return
+      resetToStart()
+      emit()
+      return
+    }
+    if (!playing || switching) return
+    const duration = status.duration
+    if (!Number.isFinite(duration) || duration <= 0) return
+    progress = Math.min(1, Math.max(0, status.currentTime / duration))
     emit()
-  })
-  next.addListener('playToEnd', () => {
-    if (switching) return
-    resetToStart()
-    emit()
-  })
-  next.addListener('playingChange', ({ isPlaying }) => {
-    if (switching || isPlaying || !playing) return
-    const duration = next.duration
-    const time = next.currentTime
-    const ended =
-      time > 0.05 && (!Number.isFinite(duration) || duration <= 0 || time >= duration - 0.25)
-    if (!ended) return
-    resetToStart()
-    emit()
-  })
-  next.addListener('statusChange', ({ status }) => {
-    if (status !== 'error') return
-    playing = false
-    progress = 0
-    emit()
-    Toast.show({ type: 'error', text2: '语音播放失败' })
   })
 }
 
@@ -79,48 +76,95 @@ function isLocalUri(url: string) {
   return url.startsWith('file:') || url.startsWith('content:')
 }
 
-function audioExt(url: string) {
+function urlExt(url: string) {
   const match = url.split('?')[0].match(/\.([a-z0-9]+)$/i)
   const ext = match?.[1]?.toLowerCase()
-  if (ext && ['wav', 'caf', 'm4a', 'mp3', 'aac', 'mp4'].includes(ext)) return ext
-  return 'wav'
+  if (ext && KNOWN_EXTS.includes(ext)) return ext
+  return null
+}
+
+function headerText(base64: string) {
+  try {
+    return globalThis.atob(base64).slice(0, 16)
+  } catch {
+    return ''
+  }
+}
+
+function sniffedExt(header: string) {
+  if (header.startsWith('{') || header.startsWith('[')) return 'json'
+  if (header.startsWith('RIFF') && header.includes('WAVE')) return 'wav'
+  if (header.slice(4, 8) === 'ftyp') return 'm4a'
+  if (header.startsWith('caff')) return 'caf'
+  if (header.startsWith('ID3')) return 'mp3'
+  return null
+}
+
+async function readHeader(uri: string) {
+  const base64 = await FileSystem.readAsStringAsync(uri, {
+    encoding: FileSystem.EncodingType.Base64,
+    length: 16,
+  }).catch(() => '')
+  return headerText(base64)
+}
+
+async function withPlayableExtension(uri: string, fallback: string | null) {
+  const header = await readHeader(uri)
+  const sniffed = sniffedExt(header)
+  if (sniffed === 'json') throw new Error('voice payload is not audio')
+  const ext = sniffed || fallback || 'wav'
+  if (uri.toLowerCase().endsWith(`.${ext}`)) return uri
+  const dest = uri.replace(/(\.[a-z0-9]+)?$/i, `.${ext}`)
+  if (dest === uri) return uri
+  await FileSystem.moveAsync({ from: uri, to: dest }).catch(async () => {
+    await FileSystem.copyAsync({ from: uri, to: dest })
+    await FileSystem.deleteAsync(uri, { idempotent: true })
+  })
+  return dest
 }
 
 async function resolvePlayable(url: string, headers?: Record<string, string>) {
-  if (isLocalUri(url)) return url
+  if (isLocalUri(url)) return withPlayableExtension(url, urlExt(url))
   if (!FileSystem.cacheDirectory) return url
 
   const dir = `${FileSystem.cacheDirectory}chat-voices/`
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined)
   const id = url.split('/').filter(Boolean).pop()?.split('?')[0] || 'voice'
-  const dest = `${dir}${id.replace(/[^\w.-]/g, '_')}.${audioExt(url)}`
-  const existing = await FileSystem.getInfoAsync(dest)
-  if (existing.exists && !existing.isDirectory && (existing.size ?? 0) > 44) {
-    return existing.uri || dest
+  const safeId = id.replace(/[^\w.-]/g, '_')
+  const guessed = urlExt(url)
+
+  for (const ext of KNOWN_EXTS) {
+    const candidate = `${dir}${safeId}.${ext}`
+    const existing = await FileSystem.getInfoAsync(candidate)
+    if (existing.exists && !existing.isDirectory && (existing.size ?? 0) > 44) {
+      return candidate
+    }
   }
 
-  const result = await FileSystem.downloadAsync(url, dest, { headers: headers ?? {} })
+  const legacy = `${dir}${safeId}.${guessed || 'wav'}`
+  const legacyInfo = await FileSystem.getInfoAsync(legacy)
+  if (legacyInfo.exists && !legacyInfo.isDirectory && (legacyInfo.size ?? 0) > 44) {
+    return withPlayableExtension(legacyInfo.uri || legacy, guessed)
+  }
+
+  const part = `${dir}${safeId}.part`
+  const result = await FileSystem.downloadAsync(url, part, { headers: headers ?? {} })
   if (result.status < 200 || result.status >= 300) {
-    await FileSystem.deleteAsync(dest, { idempotent: true })
+    await FileSystem.deleteAsync(part, { idempotent: true })
     throw new Error(`voice download ${result.status}`)
   }
-  const head = await FileSystem.readAsStringAsync(dest, { length: 80 }).catch(() => '')
-  if (head.trim().startsWith('{')) {
-    await FileSystem.deleteAsync(dest, { idempotent: true })
-    throw new Error('voice payload is not audio')
-  }
-  return result.uri
+  return withPlayableExtension(result.uri, guessed)
 }
 
 async function ensureSource(url: string) {
   if (!player) {
-    player = createVideoPlayer(url)
+    player = createAudioPlayer(url, { updateInterval: 100 })
     currentUrl = url
     attach(player)
     return
   }
   if (currentUrl === url) return
-  await player.replaceAsync(url)
+  player.replace(url)
   currentUrl = url
 }
 
@@ -159,6 +203,11 @@ export async function toggleVoicePlayback(
   emit()
   switching = true
   try {
+    await setAudioModeAsync({
+      playsInSilentMode: true,
+      allowsRecording: false,
+      interruptionMode: 'doNotMix',
+    })
     const playable = await resolvePlayable(url, headers)
     const sameClip = currentId === id && currentUrl === playable && player != null
     const atEnd =
@@ -171,7 +220,7 @@ export async function toggleVoicePlayback(
     if (!player) return
     currentId = id
     if (!sameClip || atEnd) {
-      player.currentTime = 0
+      await player.seekTo(0)
       progress = 0
     }
     playing = true

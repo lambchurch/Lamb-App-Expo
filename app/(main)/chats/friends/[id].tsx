@@ -23,8 +23,9 @@ import MessageBubble from '@/components/chat/MessageBubble'
 import MoreActionPanel from '@/components/chat/MoreActionPanel'
 import QuoteDraftBar from '@/components/chat/QuoteDraftBar'
 import { type VoiceSendPayload } from '@/components/chat/VoiceRecordOverlay'
+import { voiceUploadMeta } from '@/components/chat/voiceRecorder'
 import Icons from '@/components/common/Icons'
-import { useBindActiveChat, useChatDraft, useKeyboardHeight, useUserInfo } from '@/hooks'
+import { useBindActiveChat, useChatDraft, useChatKeyboardLift, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
 import {
@@ -105,15 +106,17 @@ export default function ChatScreen() {
   }, [storeMessages])
 
   const [inputText, setInputText] = useState('')
-  const { height: keyboardHeight, shown: keyboardShown, panelHeight } = useKeyboardHeight()
   const [showKeyboard, setShowKeyboard] = useState(true)
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [showMorePanel, setShowMorePanel] = useState(false)
   const accessoryOpen = showEmojiPanel || showMorePanel
+  const { panelHeight, holdForKeyboard, releaseHold, composerStyle } =
+    useChatKeyboardLift(accessoryOpen)
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
   const [quotedMessage, setQuotedMessage] = useState<WSMessage | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const [textSelecting, setTextSelecting] = useState(false)
+  const [voiceHolding, setVoiceHolding] = useState(false)
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flashListRef = useRef<FlashList<any>>(null)
   const inputRef = useRef<TextInput>(null)
@@ -783,9 +786,7 @@ export default function ChatScreen() {
         return
       }
       const messageId = uuidv4()
-      const ext = uri.split('.').pop()?.split('?')[0] || 'wav'
-      const name = `voice-${Date.now()}.${ext}`
-      const mime = ext === 'caf' ? 'audio/x-caf' : 'audio/wav'
+      const { name, type: mime } = voiceUploadMeta(uri)
       const quoteId = quotedMessage?.id
       dispatch(
         addMessage({
@@ -980,6 +981,9 @@ export default function ChatScreen() {
         options={{
           ...screenOptionsHasTitleBack,
           title: friendInfo.displayName,
+          gestureEnabled: !voiceHolding,
+          fullScreenGestureEnabled:
+            !voiceHolding && Platform.OS === 'ios' && Number(Platform.Version) >= 26,
           headerRight: () => moreButton,
           unstable_headerRightItems: () => plainHeaderItems(moreButton),
         }}
@@ -1107,15 +1111,7 @@ export default function ChatScreen() {
               }
             />
 
-            <View
-              className="bg-white px-4 py-2"
-              style={{
-                paddingBottom:
-                  Platform.OS === 'android' && (accessoryOpen || keyboardShown) ? 8 : 40,
-                marginBottom:
-                  Platform.OS === 'android' && keyboardShown && !accessoryOpen ? keyboardHeight : 0,
-              }}
-            >
+            <View className="bg-white px-4 py-2" style={composerStyle}>
               {quotedMessage ? (
                 <QuoteDraftBar
                   message={quotedMessage}
@@ -1133,11 +1129,13 @@ export default function ChatScreen() {
                 onSendText={handleSendText}
                 onSendVoice={handleSendVoice}
                 onSendPastedImage={sendPastedImage}
+                onHoldingChange={setVoiceHolding}
                 showKeyboard={showKeyboard}
                 onVoicePress={handleVoicePress}
                 onEmojiPress={toggleEmojiPanel}
                 onMorePress={toggleMorePanel}
                 onFocus={() => {
+                  if (showEmojiPanel || showMorePanel) holdForKeyboard()
                   setIsManuallyDismissKeyboard(false)
                   setShowKeyboard(true)
                   setShowEmojiPanel(false)
@@ -1151,6 +1149,7 @@ export default function ChatScreen() {
                   }, 280)
                 }}
                 onBlur={() => {
+                  releaseHold()
                   if (!isManuallyDismissKeyboard) {
                     setShowEmojiPanel(false)
                     setShowMorePanel(false)

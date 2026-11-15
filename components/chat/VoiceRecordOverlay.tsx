@@ -3,6 +3,7 @@ import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-spe
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
   PanResponder,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -14,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Defs, Ellipse, LinearGradient, Stop } from 'react-native-svg'
 import Toast from 'react-native-toast-message'
 
+import { startVoiceCapture, stopVoiceCapture } from '@/components/chat/voiceRecorder'
 import Icons from '@/components/common/Icons'
 import { useKeyboardHeight } from '@/hooks/useKeyboardHeight'
 
@@ -132,19 +134,21 @@ export function VoiceOverlayHost() {
 export function useVoiceHold({
   onSendVoice,
   onSendText,
+  onHoldingChange,
 }: {
   onSendVoice?: (voice: VoiceSendPayload) => void
   onSendText?: (text: string) => void
+  onHoldingChange?: (holding: boolean) => void
 }) {
   const onSendVoiceRef = useRef(onSendVoice)
   const onSendTextRef = useRef(onSendText)
+  const onHoldingChangeRef = useRef(onHoldingChange)
   const holdingRef = useRef(false)
   const zoneRef = useRef<VoiceZone>('send')
   const sessionRef = useRef(0)
   const startedAtRef = useRef(0)
   const startedModuleRef = useRef(false)
   const transcriptRef = useRef('')
-  const fileRef = useRef<string | null>(null)
   const ignoreEndUntilRef = useRef(0)
   const waiterRef = useRef<(() => void) | null>(null)
   const shortTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -152,6 +156,13 @@ export function useVoiceHold({
 
   onSendVoiceRef.current = onSendVoice
   onSendTextRef.current = onSendText
+  onHoldingChangeRef.current = onHoldingChange
+
+  const setHold = (active: boolean) => {
+    holdingRef.current = active
+    setHolding(active)
+    onHoldingChangeRef.current?.(active)
+  }
   const bridgeRef = useRef<EditBridge>({
     sendText: text => onSendTextRef.current?.(text),
     sendVoice: voice => onSendVoiceRef.current?.(voice),
@@ -161,8 +172,7 @@ export function useVoiceHold({
 
   const hide = () => {
     voiceHoldGate.active = false
-    holdingRef.current = false
-    setHolding(false)
+    setHold(false)
     updateVoiceOverlay({ ...idleOverlay })
   }
 
@@ -211,9 +221,6 @@ export function useVoiceHold({
     transcriptRef.current = transcript
     updateVoiceOverlay({ transcript })
   })
-  useSpeechRecognitionEvent('audioend', event => {
-    if (event.uri) fileRef.current = event.uri
-  })
   useSpeechRecognitionEvent('end', () => {
     if (Date.now() < ignoreEndUntilRef.current) return
     waiterRef.current?.()
@@ -234,14 +241,12 @@ export function useVoiceHold({
       shortTimerRef.current = null
     }
     const session = ++sessionRef.current
-    holdingRef.current = true
-    setHolding(true)
+    setHold(true)
     voiceHoldGate.active = true
     zoneRef.current = 'send'
     startedAtRef.current = Date.now()
     startedModuleRef.current = false
     transcriptRef.current = ''
-    fileRef.current = null
     updateVoiceOverlay({ ...idleOverlay, phase: 'recording', volume: 0.15 })
 
     try {
@@ -252,12 +257,29 @@ export function useVoiceHold({
         Toast.show({ type: 'error', text2: '请允许麦克风和语音识别权限' })
         return
       }
+      try {
+        await startVoiceCapture()
+      } catch (error) {
+        if (session !== sessionRef.current) return
+        hide()
+        Toast.show({
+          type: 'error',
+          text2:
+            error instanceof Error && error.message === 'permission'
+              ? '请允许麦克风权限'
+              : '无法开始录音，请重新编译应用后再试',
+        })
+        return
+      }
+      if (session !== sessionRef.current || !holdingRef.current) {
+        await stopVoiceCapture()
+        return
+      }
       ExpoSpeechRecognitionModule.start({
         lang: 'zh-CN',
         interimResults: true,
-        continuous: true,
+        continuous: Platform.OS !== 'android',
         addsPunctuation: true,
-        recordingOptions: { persist: true },
         volumeChangeEventOptions: { enabled: true, intervalMillis: 90 },
       })
       if (session !== sessionRef.current || !holdingRef.current) {
@@ -266,10 +288,12 @@ export function useVoiceHold({
         } catch {
           // already released
         }
+        await stopVoiceCapture()
         return
       }
       startedModuleRef.current = true
     } catch {
+      await stopVoiceCapture()
       if (session !== sessionRef.current) return
       hide()
       Toast.show({ type: 'error', text2: '语音暂不可用，请重新编译应用后再试' })
@@ -289,8 +313,8 @@ export function useVoiceHold({
     const session = sessionRef.current
     const zone = terminated ? 'cancel' : zoneRef.current
     const elapsed = Date.now() - startedAtRef.current
-    holdingRef.current = false
-    setHolding(false)
+    setHold(false)
+    const capturedUri = await stopVoiceCapture()
 
     if (zone === 'cancel') {
       await releaseModule('abort')
@@ -317,7 +341,7 @@ export function useVoiceHold({
 
     if (zone === 'text') {
       const text = transcriptRef.current.trim()
-      const uri = fileRef.current
+      const uri = capturedUri
       const duration = Math.max(1, Math.round(elapsed / 1000))
       if (!text && !uri) {
         Toast.show({ type: 'info', text2: '未识别到文字' })
@@ -335,7 +359,7 @@ export function useVoiceHold({
       return
     }
 
-    const uri = fileRef.current
+    const uri = capturedUri
     if (!uri) {
       Toast.show({ type: 'error', text2: '录音失败' })
       return
@@ -353,9 +377,8 @@ export function useVoiceHold({
     const moduleRunning = startedModuleRef.current
     sessionRef.current += 1
     voiceHoldGate.active = false
-    holdingRef.current = false
+    setHold(false)
     startedModuleRef.current = false
-    setHolding(false)
     if (moduleRunning) {
       try {
         ExpoSpeechRecognitionModule.abort()
@@ -363,6 +386,7 @@ export function useVoiceHold({
         // module already stopped
       }
     }
+    void stopVoiceCapture()
     updateVoiceOverlay({ ...idleOverlay })
     if (editBridge === bridgeRef.current) editBridge = null
   }

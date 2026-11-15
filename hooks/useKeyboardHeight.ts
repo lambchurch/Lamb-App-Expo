@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dimensions, Keyboard, Platform, StatusBar, type KeyboardEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -71,4 +71,65 @@ export function useKeyboardHeight() {
   }, [bottomInset])
 
   return { height, shown, panelHeight: panelHeightRef.current }
+}
+
+// 功能面板收起后输入框会先落到屏幕底，adjustPan 会把整页上推。
+// 键盘高度再垫一次，输入框就停在中间。收起面板时先留住同样高的空白，系统就不再推。
+export function useChatKeyboardLift(accessoryOpen: boolean) {
+  const { height, shown, panelHeight } = useKeyboardHeight()
+  const [holdSpace, setHoldSpace] = useState(false)
+  const liftRef = useRef(0)
+  const wasShownRef = useRef(false)
+  const shownRef = useRef(shown)
+  const releaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  if (height > 0) liftRef.current = height
+  shownRef.current = shown
+
+  useEffect(() => {
+    if (shown) {
+      wasShownRef.current = true
+      return
+    }
+    if (!wasShownRef.current) return
+    wasShownRef.current = false
+    setHoldSpace(false)
+  }, [shown])
+
+  useEffect(
+    () => () => {
+      if (releaseTimerRef.current) clearTimeout(releaseTimerRef.current)
+    },
+    []
+  )
+
+  const holdForKeyboard = useCallback(() => {
+    if (Platform.OS !== 'android') return
+    if (releaseTimerRef.current) {
+      clearTimeout(releaseTimerRef.current)
+      releaseTimerRef.current = null
+    }
+    setHoldSpace(true)
+  }, [])
+
+  const releaseHold = useCallback(() => {
+    if (releaseTimerRef.current) clearTimeout(releaseTimerRef.current)
+    releaseTimerRef.current = setTimeout(() => {
+      releaseTimerRef.current = null
+      if (!shownRef.current) setHoldSpace(false)
+    }, 400)
+  }, [])
+
+  const windowHeight = Dimensions.get('window').height
+  const holdHeight =
+    liftRef.current > 0 ? liftRef.current : Math.max(panelHeight, Math.round(windowHeight * 0.45))
+  const reserve = Platform.OS === 'android' && !accessoryOpen && (shown || holdSpace)
+  return {
+    panelHeight,
+    holdForKeyboard,
+    releaseHold,
+    composerStyle: {
+      paddingBottom: Platform.OS === 'android' && (accessoryOpen || shown || holdSpace) ? 8 : 40,
+      marginBottom: reserve ? (shown && height > 0 ? height : holdHeight) : 0,
+    },
+  }
 }

@@ -118,6 +118,15 @@
           "speechRecognitionPermission": "用于将语音转换成文字发送"
         }
       ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "用于聊天时录制语音消息",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
       "react-native-compressor",
       "./plugins/withCleartextTraffic",
       [

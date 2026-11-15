@@ -32,7 +32,7 @@ export default function RegisterScreen() {
     defaultValues: {
       userName: '',
       cellPhone: '',
-      vcode: '847694',
+      vcode: '',
       displayName: '',
       // pwd: '123456',
       // email: 'e.udyvneq@cunzqpqd.mp',
@@ -53,7 +53,14 @@ export default function RegisterScreen() {
       const phone = String(cellPhone || '').replace(/\s+/g, '')
       pendingCredentials.current = { mobile: phone, password: encryptedPassword }
       await createUser({
-        body: { userName, email, pwd: encryptedPassword, cellPhone: phone, vcode, displayName },
+        body: {
+          userName,
+          email,
+          pwd: encryptedPassword,
+          cellPhone: phone,
+          vcode,
+          displayName: phone,
+        },
       })
     }
   }
@@ -116,12 +123,12 @@ export default function RegisterScreen() {
               name="cellPhone"
               control={control}
             />
-            <TextField
+            {/* <TextField
               errors={formErrors.displayName}
               placeholder="请输入昵称"
               name="displayName"
               control={control}
-            />
+            /> */}
             <TextField
               errors={formErrors.email}
               placeholder="请输入邮箱"
