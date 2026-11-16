@@ -28,7 +28,7 @@ import Icons from '@/components/common/Icons'
 import { useBindActiveChat, useChatDraft, useChatKeyboardLift, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
-import { useGetFriendsListQuery, useGetGroupDetailQuery } from '@/services'
+import { useGetFriendsListQuery, useGetGroupDetailQuery, useGetGroupListQuery } from '@/services'
 import {
   getChatKey,
   addMessage,
@@ -107,15 +107,23 @@ export default function GroupChatScreen() {
   const [createShareFile] = useCreateShareFileMutation()
   const [getSharedFile] = useGetSharedFileMutation()
   const token = useAppSelector((state: any) => state.user.token)
+  const { data: groupsData } = useGetGroupListQuery(undefined, { skip: !token })
 
-  const groupInfo = useMemo(
-    () => ({
+  // 路由没带上群名时，用群列表补。占位文案「群聊」不算有效名字。
+  const groupInfo = useMemo(() => {
+    const paramName = Array.isArray(groupName) ? groupName[0] : groupName
+    const paramAvatar = Array.isArray(groupAvatar) ? groupAvatar[0] : groupAvatar
+    const groups = groupsData?.data
+    const listed = Array.isArray(groups)
+      ? groups.find((item: any) => Number(item?.id) === Number(groupId))
+      : null
+    const named = paramName && paramName !== '群聊' ? paramName : ''
+    return {
       id: id as string,
-      name: (Array.isArray(groupName) ? groupName[0] : groupName) || '群聊',
-      avatar: (Array.isArray(groupAvatar) ? groupAvatar[0] : groupAvatar) || '',
-    }),
-    [id, groupName, groupAvatar]
-  )
+      name: named || listed?.name || '群聊',
+      avatar: paramAvatar || listed?.avatar || '',
+    }
+  }, [id, groupName, groupAvatar, groupsData, groupId])
 
   useBindActiveChat({
     ready: groupId > 0,
@@ -157,12 +165,12 @@ export default function GroupChatScreen() {
     const frame = requestAnimationFrame(() => {
       flashListRef.current?.scrollToEnd({ animated })
     })
-    const timer = setTimeout(() => {
-      flashListRef.current?.scrollToEnd({ animated })
-    }, 80)
+    const timers = [80, 280].map(ms =>
+      setTimeout(() => flashListRef.current?.scrollToEnd({ animated }), ms)
+    )
     return () => {
       cancelAnimationFrame(frame)
-      clearTimeout(timer)
+      timers.forEach(clearTimeout)
     }
   }, [])
 

@@ -12,6 +12,7 @@ import WebSocketService from '@/services/websocket.service'
 import { userLogout } from '@/store'
 import {
   addMessage,
+  backfillConversationProfiles,
   loadConversationPreviews,
   setHistoryReady,
   syncHistoryMessages,
@@ -38,10 +39,27 @@ export function useWebSocketGateway() {
   const [fromId, setFromId] = useState<string | number | null>(null)
 
   const friendsQuery = useGetFriendsListQuery(undefined, { skip: !token })
+  const friendsUpdatedAt = friendsQuery.dataUpdatedAt
+  const historyReady = useAppSelector((state: any) => state.messages?.historyReady ?? false)
   const groupsQuery = useGetGroupListQuery(undefined, { skip: !token })
+  const groupsUpdatedAt = groupsQuery.dataUpdatedAt
   const contactsReady =
     (friendsQuery.isSuccess || friendsQuery.isError) &&
     (groupsQuery.isSuccess || groupsQuery.isError)
+
+  useEffect(() => {
+    if (!token || !historyReady) return
+    if (!friendsQuery.isSuccess && !groupsQuery.isSuccess) return
+    dispatch(backfillConversationProfiles())
+  }, [
+    token,
+    historyReady,
+    friendsQuery.isSuccess,
+    friendsUpdatedAt,
+    groupsQuery.isSuccess,
+    groupsUpdatedAt,
+    dispatch,
+  ])
 
   useEffect(() => {
     if (!token || !currentUserId) {

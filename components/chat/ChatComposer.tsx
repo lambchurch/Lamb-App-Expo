@@ -279,6 +279,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
   const preview = confirmImage
     ? previewBox(confirmImage.width, confirmImage.height)
     : { width: 200, height: 140 }
+  const canSend = showKeyboard && value.trim().length > 0
 
   return (
     <View>
@@ -393,12 +394,25 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
           />
         </TouchableOpacity>
 
-        <TouchableOpacity className="p-2" onPress={onMorePress}>
-          <Image
-            source={require('@/assets/images/icon-add.png')}
-            style={{ width: 24, height: 24 }}
-          />
-        </TouchableOpacity>
+        {canSend ? (
+          <TouchableOpacity
+            onPress={onSend}
+            activeOpacity={0.8}
+            hitSlop={6}
+            style={styles.miniSendHit}
+          >
+            <View style={styles.miniSend}>
+              <Text style={styles.miniSendText}>发送</Text>
+            </View>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity className="p-2" onPress={onMorePress}>
+            <Image
+              source={require('@/assets/images/icon-add.png')}
+              style={{ width: 24, height: 24 }}
+            />
+          </TouchableOpacity>
+        )}
       </View>
 
       <Modal
@@ -533,6 +547,26 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
 const styles = StyleSheet.create({
   voiceHolding: {
     backgroundColor: '#E1E1E1',
+  },
+  miniSendHit: {
+    paddingLeft: 4,
+    paddingRight: 6,
+    paddingVertical: 8,
+    justifyContent: 'center',
+  },
+  miniSend: {
+    height: 28,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    backgroundColor: '#07C160',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniSendText: {
+    fontSize: 14,
+    lineHeight: 18,
+    color: '#fff',
+    fontWeight: '600',
   },
   pasteMenuWrap: {
     position: 'absolute',

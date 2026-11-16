@@ -254,6 +254,74 @@ function currentUserIdFromState(state: RootStateLike) {
     number | undefined
 }
 
+let refreshingFriends: Promise<void> | null = null
+let refreshingGroups: Promise<void> | null = null
+const peerRefreshAt = new Map<string, number>()
+
+function usableName(name?: string) {
+  const value = name?.trim()
+  if (!value || value === '好友' || value === '群聊') return ''
+  return value
+}
+
+function refreshFriendsList(dispatch: (action: any) => { unwrap: () => Promise<unknown> }) {
+  if (!refreshingFriends) {
+    refreshingFriends = dispatch(
+      friendsApiSlice.endpoints.getFriendsList.initiate(undefined, { forceRefetch: true })
+    )
+      .unwrap()
+      .then(() => undefined)
+      .catch(err => {
+        __DEV__ && console.warn('[friends] refresh failed', err)
+      })
+      .finally(() => {
+        refreshingFriends = null
+      })
+  }
+  return refreshingFriends
+}
+
+function refreshGroupsList(dispatch: (action: any) => { unwrap: () => Promise<unknown> }) {
+  if (!refreshingGroups) {
+    refreshingGroups = dispatch(
+      groupApiSlice.endpoints.getGroupList.initiate(undefined, { forceRefetch: true })
+    )
+      .unwrap()
+      .then(() => undefined)
+      .catch(err => {
+        __DEV__ && console.warn('[groups] refresh failed', err)
+      })
+      .finally(() => {
+        refreshingGroups = null
+      })
+  }
+  return refreshingGroups
+}
+
+/** 对方不在当前好友或群列表缓存里时拉一次对应列表。短时间里同一个会话只拉一次。 */
+async function ensurePeerMeta(
+  dispatch: (action: any) => { unwrap: () => Promise<unknown> },
+  getState: () => RootStateLike,
+  dtype: string,
+  peerId: number,
+  knownName?: string
+) {
+  if ((dtype !== 'member' && dtype !== 'group') || usableName(knownName) || !peerId) {
+    return resolvePeerMeta(getState(), dtype, peerId)
+  }
+  const key = `${dtype}:${peerId}`
+  const last = peerRefreshAt.get(key) || 0
+  const refreshing = dtype === 'member' ? refreshingFriends : refreshingGroups
+  if (Date.now() - last >= 15000) {
+    peerRefreshAt.set(key, Date.now())
+    if (dtype === 'member') await refreshFriendsList(dispatch)
+    else await refreshGroupsList(dispatch)
+  } else if (refreshing) {
+    await refreshing
+  }
+  return resolvePeerMeta(getState(), dtype, peerId)
+}
+
 function resolvePeerMeta(state: RootStateLike, dtype: string, peerId: number) {
   if (dtype === 'member') {
     const friends = friendsApiSlice.endpoints.getFriendsList.select()(state as any)?.data?.data
@@ -312,14 +380,27 @@ export const addMessage = createAsyncThunk(
     const existing = state.messages.conversationPreviews.find(item => item.chatKey === chatKey)
     const activeMeta =
       state.messages.activeChatKey === chatKey ? state.messages.activeChatMeta : null
-    const resolved = resolvePeerMeta(state, message.dtype, peerId)
+    const isSelf =
+      message.dtype === 'member' &&
+      currentUserId != null &&
+      Number(peerId) === Number(currentUserId)
+    const knownName = usableName(name) || usableName(activeMeta?.name) || usableName(existing?.name)
+    const resolved = isSelf
+      ? { name: '', avatar: '' }
+      : await ensurePeerMeta(
+          dispatch,
+          getState as () => RootStateLike,
+          message.dtype,
+          peerId,
+          knownName
+        )
 
     try {
       await persistChatMessage({
         message,
         currentUserId,
-        activeChatKey: state.messages.activeChatKey,
-        name: name || activeMeta?.name || existing?.name || resolved.name,
+        activeChatKey: (getState() as RootStateLike).messages.activeChatKey,
+        name: knownName || resolved.name,
         avatar: avatar || activeMeta?.avatar || existing?.avatar || resolved.avatar,
       })
       return await readPreviews(true)
@@ -344,6 +425,39 @@ export const updateMessage = createAsyncThunk(
       }
     }
     return payload
+  }
+)
+
+/** 好友或群列表更新后，把还没有名字的会话补上资料。 */
+export const backfillConversationProfiles = createAsyncThunk(
+  'messages/backfillProfiles',
+  async (_, { getState }) => {
+    let conversations: Conversation[]
+    try {
+      conversations = await listConversations()
+    } catch (err) {
+      __DEV__ && console.warn('[friends] backfill skipped', err)
+      return null
+    }
+    const state = getState() as RootStateLike
+    let changed = false
+    for (const item of conversations) {
+      if ((item.dtype !== 'member' && item.dtype !== 'group') || usableName(item.name)) continue
+      const meta = resolvePeerMeta(state, item.dtype, item.peerId)
+      if (!usableName(meta.name) && !meta.avatar) continue
+      await upsertConversation({
+        chatKey: item.chatKey,
+        dtype: item.dtype,
+        peerId: item.peerId,
+        name: meta.name,
+        avatar: meta.avatar,
+        lastMessage: item.lastMessage,
+        lastTime: item.lastTime,
+      })
+      changed = true
+    }
+    if (!changed) return null
+    return readPreviews(true)
   }
 )
 
@@ -378,7 +492,7 @@ export const saveChatDraft = createAsyncThunk(
 /** 把离线历史按私聊 / 群聊写入本地，并累计未读 */
 export const syncHistoryMessages = createAsyncThunk(
   'messages/syncHistory',
-  async (messages: WSMessage[], { getState }) => {
+  async (messages: WSMessage[], { getState, dispatch }) => {
     const list = Array.isArray(messages) ? messages : []
     if (!list.length) {
       return { ...(await readPreviews(true)), syncedMessages: [] as WSMessage[] }
@@ -402,13 +516,26 @@ export const syncHistoryMessages = createAsyncThunk(
       }
       const chatKey = getChatKey(message.dtype, message.destination, message.source)
       const peerId = peerIdFromMessage(message, currentUserId)
-      const existing = state.messages.conversationPreviews.find(item => item.chatKey === chatKey)
-      const resolved = resolvePeerMeta(state, message.dtype, peerId)
+      const latest = getState() as RootStateLike
+      const existing = latest.messages.conversationPreviews.find(item => item.chatKey === chatKey)
+      const isSelf =
+        message.dtype === 'member' &&
+        currentUserId != null &&
+        Number(peerId) === Number(currentUserId)
+      const resolved = isSelf
+        ? { name: '', avatar: '' }
+        : await ensurePeerMeta(
+            dispatch,
+            getState as () => RootStateLike,
+            message.dtype,
+            peerId,
+            existing?.name
+          )
       const saved = await persistChatMessage({
         message,
         currentUserId,
-        activeChatKey: state.messages.activeChatKey,
-        name: existing?.name || resolved.name,
+        activeChatKey: (getState() as RootStateLike).messages.activeChatKey,
+        name: usableName(existing?.name) || resolved.name,
         avatar: existing?.avatar || resolved.avatar,
         countUnread: knownChats.has(chatKey),
       })
@@ -789,6 +916,9 @@ const messagesSlice = createSlice({
         delete state.pendingDrafts[action.meta.arg.chatKey]
       }
       applyPreviews(state, action.payload)
+    })
+    builder.addCase(backfillConversationProfiles.fulfilled, (state, action) => {
+      if (action.payload) applyPreviews(state, action.payload)
     })
     builder.addCase(syncHistoryMessages.fulfilled, (state, action) => {
       applyPreviews(state, action.payload)

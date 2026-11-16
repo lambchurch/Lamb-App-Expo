@@ -28,6 +28,7 @@ import Icons from '@/components/common/Icons'
 import { useBindActiveChat, useChatDraft, useChatKeyboardLift, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
+import { useGetFriendsListQuery } from '@/services'
 import {
   getChatKey,
   addMessage,
@@ -40,6 +41,7 @@ import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 import { chatCameraPickerOptions, chatLibraryPickerOptions } from '@/utils/chatMediaPicker'
 import { toPickedImage } from '@/utils/clipboardImage'
 import { prepareChatMedia, yieldToUI } from '@/utils/compressChatMedia'
+import { friendParty } from '@/utils/friendParty'
 import { documentToMediaAsset, mediaKindFromFileName } from '@/utils/mediaFileKind'
 import { buildOutgoingText } from '@/utils/outgoingText'
 import { createVideoThumbnail, uploadVideoCover } from '@/utils/videoThumbnail'
@@ -124,16 +126,26 @@ export default function ChatScreen() {
   const [createShareFile] = useCreateShareFileMutation()
   const [getSharedFile] = useGetSharedFileMutation()
   const token = useAppSelector((state: any) => state.user.token)
+  const { data: friendsData } = useGetFriendsListQuery(undefined, { skip: !token })
 
-  // 好友信息（从好友详情页路由参数传入）
-  const friendInfo = useMemo(
-    () => ({
+  // 路由没带上名字时，用好友列表补。占位文案「好友」不算有效名字。
+  const friendInfo = useMemo(() => {
+    const paramName = Array.isArray(friendName) ? friendName[0] : friendName
+    const paramAvatar = Array.isArray(friendAvatar) ? friendAvatar[0] : friendAvatar
+    const friends = friendsData?.data
+    const found = Array.isArray(friends)
+      ? friends.find(
+          (item: any) => Number(friendParty(item, currentUserId)?.id) === Number(friendId)
+        )
+      : null
+    const listed = found ? friendParty(found, currentUserId) : null
+    const named = paramName && paramName !== '好友' ? paramName : ''
+    return {
       id: id as string,
-      displayName: (Array.isArray(friendName) ? friendName[0] : friendName) || '好友',
-      avatar: (Array.isArray(friendAvatar) ? friendAvatar[0] : friendAvatar) || '',
-    }),
-    [id, friendName, friendAvatar]
-  )
+      displayName: named || listed?.displayName || listed?.nickname || '好友',
+      avatar: paramAvatar || listed?.avatar || '',
+    }
+  }, [id, friendName, friendAvatar, friendsData, currentUserId, friendId])
 
   useBindActiveChat({
     ready: currentUserId > 0 && friendId > 0,
@@ -870,6 +882,12 @@ export default function ChatScreen() {
   // useEffect(() => {
   //   dispatch(clearAllMessages())  // 清除后删掉这行
   // }, [])
+  const revealBottom = () => {
+    if (!stickToBottomRef.current) return
+    requestAnimationFrame(() => flashListRef.current?.scrollToEnd({ animated: false }))
+    setTimeout(() => flashListRef.current?.scrollToEnd({ animated: false }), 280)
+  }
+
   const toggleEmojiPanel = () => {
     if (showEmojiPanel) {
       setShowEmojiPanel(false)
@@ -879,6 +897,7 @@ export default function ChatScreen() {
       setShowKeyboard(true)
       setShowEmojiPanel(true)
       setShowMorePanel(false)
+      revealBottom()
     }
   }
 
@@ -891,6 +910,7 @@ export default function ChatScreen() {
       setShowKeyboard(true)
       setShowMorePanel(true)
       setShowEmojiPanel(false)
+      revealBottom()
     }
   }
 

@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Dimensions, Keyboard, Platform, StatusBar, type KeyboardEvent } from 'react-native'
+import {
+  AppState,
+  Dimensions,
+  Keyboard,
+  Platform,
+  StatusBar,
+  type AppStateStatus,
+  type KeyboardEvent,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 const DEFAULT_PANEL_HEIGHT = 280
@@ -27,50 +35,132 @@ function iosInset(event: KeyboardEvent) {
   return Math.min(overlap, cap)
 }
 
+function androidLift(reported: number, bottomInset: number, screenHeight: number) {
+  // reported 不含导航栏。输入框贴着屏幕底，补上这段才贴住键盘上沿。
+  return Math.min(reported + bottomInset, Math.round(screenHeight * 0.65))
+}
+
 export function useKeyboardHeight() {
   const [height, setHeight] = useState(0)
   const [shown, setShown] = useState(false)
   const panelHeightRef = useRef(DEFAULT_PANEL_HEIGHT)
+  const panelMeasuredRef = useRef(false)
   const bottomInset = Math.min(48, Math.round(useSafeAreaInsets().bottom))
+  const bottomInsetRef = useRef(bottomInset)
+  const settledRef = useRef(0)
+  const activeAtRef = useRef(0)
+  const dropTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  bottomInsetRef.current = bottomInset
+
+  const apply = useCallback((next: number, nextShown: boolean) => {
+    setHeight(next)
+    setShown(nextShown)
+  }, [])
 
   useEffect(() => {
+    const clearDrop = () => {
+      if (!dropTimerRef.current) return
+      clearTimeout(dropTimerRef.current)
+      dropTimerRef.current = null
+    }
+
+    const dropIfStillHere = (delay: number) => {
+      clearDrop()
+      dropTimerRef.current = setTimeout(() => {
+        dropTimerRef.current = null
+        if (AppState.currentState !== 'active') return
+        if (Keyboard.isVisible()) return
+        settledRef.current = 0
+        apply(0, false)
+      }, delay)
+    }
+
     const show = (event: KeyboardEvent) => {
+      clearDrop()
       const reported = reportedHeight(event)
       if (reported < 80) {
-        setShown(false)
-        setHeight(0)
+        if (Platform.OS === 'android') {
+          dropIfStillHere(450)
+          return
+        }
+        settledRef.current = 0
+        apply(0, false)
         return
       }
-      setShown(true)
       const screenHeight = Dimensions.get('screen').height
-      if (reported > panelHeightRef.current && reported < screenHeight * 0.65) {
-        panelHeightRef.current = reported
-      }
-      // 安卓窗口是 adjustNothing，系统不再平移页面。
-      // reported 不含导航栏，输入框贴着屏幕底，补上这段才贴住键盘上沿。
-      const next =
+      let next =
         Platform.OS === 'android'
-          ? Math.min(reported + bottomInset, Math.round(screenHeight * 0.65))
+          ? androidLift(reported, bottomInsetRef.current, screenHeight)
           : iosInset(event)
-      setHeight(next)
+      if (next <= 0) {
+        settledRef.current = 0
+        apply(0, false)
+        return
+      }
+      // 回到前台的头一秒，导航栏 inset 会把上报高度抖高。不允许比离开前更高。
+      const sinceActive = Date.now() - activeAtRef.current
+      if (
+        Platform.OS === 'android' &&
+        settledRef.current > 0 &&
+        next > settledRef.current &&
+        sinceActive < 1000
+      ) {
+        next = settledRef.current
+      } else {
+        settledRef.current = next
+        // 面板和键盘用同一段高度，实机才不会少掉导航栏那几行。
+        if (next > panelHeightRef.current && next < screenHeight * 0.65) {
+          panelHeightRef.current = next
+          panelMeasuredRef.current = true
+        }
+      }
+      apply(next, true)
     }
+
     const hide = () => {
-      setShown(false)
-      setHeight(0)
+      if (Platform.OS !== 'android') {
+        settledRef.current = 0
+        apply(0, false)
+        return
+      }
+      // 切主界面时系统会先发 hide。这时把垫高清掉，adjustPan 会把窗口顶上去，
+      // 回来再垫一次，输入框就悬空。人还在前台才收起。
+      if (AppState.currentState !== 'active') return
+      dropIfStillHere(450)
     }
+
+    const onAppState = (next: AppStateStatus) => {
+      if (Platform.OS !== 'android') return
+      if (next === 'background' || next === 'inactive') {
+        clearDrop()
+        return
+      }
+      if (next !== 'active') return
+      activeAtRef.current = Date.now()
+      if (settledRef.current > 0) dropIfStillHere(700)
+    }
+
+    activeAtRef.current = Date.now()
     const subs = [
       Keyboard.addListener('keyboardWillShow', show),
       Keyboard.addListener('keyboardDidShow', show),
       Keyboard.addListener('keyboardDidChangeFrame', show),
       Keyboard.addListener('keyboardWillHide', hide),
       Keyboard.addListener('keyboardDidHide', hide),
+      AppState.addEventListener('change', onAppState),
     ]
     return () => {
+      clearDrop()
       subs.forEach(sub => sub.remove())
     }
-  }, [bottomInset])
+  }, [apply])
 
-  return { height, shown, panelHeight: panelHeightRef.current }
+  const panelHeight =
+    Platform.OS === 'android' && !panelMeasuredRef.current
+      ? DEFAULT_PANEL_HEIGHT + bottomInset
+      : panelHeightRef.current
+
+  return { height, shown, panelHeight }
 }
 
 // 功能面板收起后输入框会先落到屏幕底，adjustPan 会把整页上推。

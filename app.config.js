@@ -56,6 +56,7 @@ module.exports = () => {
   plugins.push('./plugins/withChatImagePaste')
   plugins.push('./plugins/withIncomingShare')
   plugins.push('./plugins/withAndroidFullScreenSplash')
+  plugins.push('./plugins/withAndroidAdjustNothing')
   plugins.push(withAndroidVersionName)
 
   return {

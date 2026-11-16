@@ -2,7 +2,7 @@ import { FontAwesome, Entypo, MaterialIcons, Feather } from '@expo/vector-icons'
 import { Image } from 'expo-image'
 import { Tabs } from 'expo-router'
 
-import { useAppSelector } from '@/hooks'
+import { useAddFriendsInfo, useAppSelector } from '@/hooks'
 
 export default function TabsLayout() {
   const unreadTotal = useAppSelector(state =>
@@ -11,6 +11,11 @@ export default function TabsLayout() {
       return sum + (Number(item?.unread) || 0)
     }, 0)
   )
+  const { addFriendsList } = useAddFriendsInfo()
+  const friendRequestCount = Array.isArray(addFriendsList?.data?.items)
+    ? addFriendsList.data.items.length
+    : 0
+  const badge = count => (count > 0 ? (count > 99 ? '99+' : count) : undefined)
 
   return (
     <Tabs
@@ -22,7 +27,7 @@ export default function TabsLayout() {
         name="message"
         options={{
           title: '消息',
-          tabBarBadge: unreadTotal > 0 ? (unreadTotal > 99 ? '99+' : unreadTotal) : undefined,
+          tabBarBadge: badge(unreadTotal),
           tabBarBadgeStyle: { backgroundColor: '#FF3343' },
           tabBarIcon: ({ color }) => (
             <Image
@@ -36,6 +41,8 @@ export default function TabsLayout() {
         name="friends"
         options={{
           title: '好友',
+          tabBarBadge: badge(friendRequestCount),
+          tabBarBadgeStyle: { backgroundColor: '#FF3343' },
           tabBarIcon: ({ color }) => (
             <Image
               source={require('@/assets/icons/friends.png')} // 本地图片
