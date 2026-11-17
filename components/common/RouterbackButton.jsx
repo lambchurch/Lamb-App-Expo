@@ -1,11 +1,13 @@
 import { useRouter } from 'expo-router'
-import { Pressable, Text } from 'react-native'
+import { Pressable, Text, useWindowDimensions } from 'react-native'
 
 import Icons from '@/components/common/Icons'
 
 export default function RouterbackButton(props) {
   const { isText = true } = props
   const router = useRouter()
+  const { fontScale } = useWindowDimensions()
+  const scale = Math.min(fontScale, 1.6)
   if (!router.canGoBack()) return null
 
   return (
@@ -18,7 +20,7 @@ export default function RouterbackButton(props) {
       {isText ? (
         <Text style={{ fontSize: 17, color: '#000' }}>返回</Text>
       ) : (
-        <Icons.AntDesign name="left" size={20} className="icon text-black" />
+        <Icons.AntDesign name="left" size={Math.round(20 * scale)} className="icon text-black" />
       )}
     </Pressable>
   )

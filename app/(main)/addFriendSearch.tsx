@@ -2,7 +2,14 @@ import { FlashList } from '@shopify/flash-list'
 import { Image } from 'expo-image'
 import { Link, Stack, useRouter } from 'expo-router'
 import { useState, useMemo } from 'react'
-import { View, Text, Pressable, TextInput, TouchableOpacity } from 'react-native'
+import {
+  View,
+  Text,
+  Pressable,
+  TextInput,
+  TouchableOpacity,
+  useWindowDimensions,
+} from 'react-native'
 
 import { EmptySearchList, Icons, PageLoading } from '@/components'
 import { useDebounce, useUserInfo } from '@/hooks'
@@ -14,6 +21,9 @@ export default function SerachScreen() {
 
   //? States
   const [search, setSearch] = useState('')
+  const { fontScale } = useWindowDimensions()
+  const scale = Math.min(fontScale, 1.6)
+  const inputFont = Math.round(16 * scale)
 
   const router = useRouter()
 
@@ -65,22 +75,28 @@ export default function SerachScreen() {
         <View className="flex flex-row items-center justify-between">
           <View className="flex flex-1 flex-row items-center rounded-md bg-zinc-200/80">
             <View className="p-2">
-              <Icons.EvilIcons name="search" size={24} color="#1F2937" />
+              <Icons.EvilIcons name="search" size={Math.round(24 * scale)} color="#1F2937" />
             </View>
             <TextInput
-              className="flex-grow p-1 text-left bg-transparent outline-none input focus:border-none"
+              className="flex-grow bg-transparent text-left"
+              allowFontScaling={false}
               placeholder="用户名称"
               placeholderTextColor="#9CA3AF"
-              type="text"
               value={search}
               onChangeText={handleChange}
+              style={{
+                fontSize: inputFont,
+                lineHeight: Math.round(22 * scale),
+                minHeight: Math.round(40 * scale),
+                paddingVertical: Math.round(8 * scale),
+              }}
             />
             <Pressable type="button" className="p-2" onPress={handleRemoveSearch}>
               <Icons.AntDesign name="close" size={14} className="icon text-gray-500" />
             </Pressable>
           </View>
           <Pressable type="button" className="pl-3" onPress={friendsBack}>
-            <Text className="text-sm text-[#1677FF]">取消</Text>
+            <Text className="text-base text-[#1677FF]">取消</Text>
           </Pressable>
         </View>
 
@@ -105,7 +121,7 @@ export default function SerachScreen() {
                           : require('@/assets/images/friends.png')
                       }
                     />
-                    <View className="flex-1 h-12 flex-row items-center ml-4 border-b border-[#000]/5">
+                    <View className="ml-4 min-h-[48px] flex-1 flex-row items-center border-b border-[#000]/5">
                       <Text className="text-base">
                         {item.displayName || item.nickname || '未知好友'}
                       </Text>

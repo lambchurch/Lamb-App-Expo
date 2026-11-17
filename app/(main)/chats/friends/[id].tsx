@@ -12,6 +12,7 @@ import {
   Platform,
   Alert,
   Keyboard,
+  useWindowDimensions,
 } from 'react-native'
 import Toast from 'react-native-toast-message'
 import { v4 as uuidv4 } from 'uuid'
@@ -60,6 +61,8 @@ import {
 const EMPTY_MESSAGES: WSMessage[] = []
 
 export default function ChatScreen() {
+  const { fontScale } = useWindowDimensions()
+  const fontScaleCap = Math.min(fontScale, 1.6)
   const {
     id,
     displayName: friendName,
@@ -991,7 +994,11 @@ export default function ChatScreen() {
 
   const moreButton = (
     <Pressable className="mr-4" onPress={() => goToFriendSetting()} hitSlop={12}>
-      <Icons.Ionicons name="ellipsis-horizontal" size={24} color="#000" />
+      <Icons.Ionicons
+        name="ellipsis-horizontal"
+        size={Math.round(24 * fontScaleCap)}
+        color="#000"
+      />
     </Pressable>
   )
 

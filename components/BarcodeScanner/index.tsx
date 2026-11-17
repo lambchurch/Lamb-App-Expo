@@ -11,6 +11,7 @@ import {
   Animated,
   Alert,
   Dimensions,
+  useWindowDimensions,
 } from 'react-native'
 
 const SCREEN = Dimensions.get('window')
@@ -25,6 +26,8 @@ const BarcodeScanner = ({ onBarCodeScanned, scanning = true }) => {
   const [scanned, setScanned] = useState(false)
   const cameraRef = useRef(null)
   const router = useRouter()
+  const { fontScale } = useWindowDimensions()
+  const scale = Math.min(fontScale, 1.6)
   // 扫描线动画
   const scanLinePosition = useRef(new Animated.Value(0)).current
   useEffect(() => {
@@ -176,7 +179,15 @@ const BarcodeScanner = ({ onBarCodeScanned, scanning = true }) => {
       </View>
 
       <View style={styles.instructionContainer} pointerEvents="none">
-        <Text style={styles.instructionText}>将二维码放入框内，即可自动扫描</Text>
+        <Text
+          allowFontScaling={false}
+          style={[
+            styles.instructionText,
+            { fontSize: Math.round(16 * scale), lineHeight: Math.round(22 * scale) },
+          ]}
+        >
+          将二维码放入框内，即可自动扫描
+        </Text>
       </View>
 
       {/* 底部信息区域 */}
@@ -193,7 +204,15 @@ const BarcodeScanner = ({ onBarCodeScanned, scanning = true }) => {
                 source={require('@/assets/icons/icon_app.png')}
               />
             </View>
-            <Text style={styles.buttonText}>我的邀请码</Text>
+            <Text
+              allowFontScaling={false}
+              style={[
+                styles.buttonText,
+                { fontSize: Math.round(14 * scale), lineHeight: Math.round(20 * scale) },
+              ]}
+            >
+              我的邀请码
+            </Text>
           </View>
         </TouchableOpacity>
 
@@ -205,7 +224,15 @@ const BarcodeScanner = ({ onBarCodeScanned, scanning = true }) => {
                 source={require('@/assets/icons/photos.png')}
               />
             </View>
-            <Text style={styles.buttonText}>相册</Text>
+            <Text
+              allowFontScaling={false}
+              style={[
+                styles.buttonText,
+                { fontSize: Math.round(14 * scale), lineHeight: Math.round(20 * scale) },
+              ]}
+            >
+              相册
+            </Text>
           </View>
         </TouchableOpacity>
       </View>
@@ -279,8 +306,8 @@ const styles = StyleSheet.create({
   instructionContainer: {
     position: 'absolute',
     top: SCAN_TOP + SCAN_SIZE + 16,
-    left: 0,
-    right: 0,
+    left: 16,
+    right: 16,
     alignItems: 'center',
   },
   instructionText: {

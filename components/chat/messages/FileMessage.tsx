@@ -1,7 +1,15 @@
 import * as FileSystem from 'expo-file-system/legacy'
 import * as Sharing from 'expo-sharing'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { View, Text, TouchableOpacity, Alert, ActivityIndicator, StyleSheet } from 'react-native'
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Alert,
+  ActivityIndicator,
+  StyleSheet,
+  useWindowDimensions,
+} from 'react-native'
 
 import { useAppSelector } from '@/hooks/useRedux'
 import {
@@ -49,7 +57,11 @@ function isLocalUri(url?: string) {
   return url.startsWith('file:') || url.startsWith('content:') || url.startsWith('ph://')
 }
 
+const FONT_SCALE_CAP = 1.6
+
 export default function FileMessage({ message, onLongPress }: Props) {
+  const { fontScale } = useWindowDimensions()
+  const scale = Math.min(fontScale, FONT_SCALE_CAP)
   const file = message.file
   const token = useAppSelector((state: any) => state.user.token)
   const [downloaded, setDownloaded] = useState(false)
@@ -167,21 +179,64 @@ export default function FileMessage({ message, onLongPress }: Props) {
       onLongPress={handleLongPress}
       delayLongPress={350}
       activeOpacity={uploading ? 1 : 0.75}
-      style={styles.card}
+      style={[
+        styles.card,
+        {
+          minWidth: Math.round(210 * scale),
+          maxWidth: Math.round(240 * scale),
+          borderRadius: Math.round(8 * scale),
+          paddingVertical: Math.round(12 * scale),
+          paddingHorizontal: Math.round(12 * scale),
+        },
+      ]}
     >
-      <View style={styles.info}>
-        <Text style={styles.name} numberOfLines={2}>
+      <View style={[styles.info, { marginRight: Math.round(10 * scale) }]}>
+        <Text
+          allowFontScaling={false}
+          numberOfLines={2}
+          style={[
+            styles.name,
+            { fontSize: Math.round(15 * scale), lineHeight: Math.round(20 * scale) },
+          ]}
+        >
           {file.name}
         </Text>
-        <Text style={[styles.meta, failed && styles.metaFailed]} numberOfLines={1}>
+        <Text
+          allowFontScaling={false}
+          numberOfLines={1}
+          style={[
+            styles.meta,
+            failed && styles.metaFailed,
+            {
+              marginTop: Math.round(6 * scale),
+              fontSize: Math.round(12 * scale),
+              lineHeight: Math.round(16 * scale),
+            },
+          ]}
+        >
           {statusText}
         </Text>
       </View>
-      <View style={[styles.badge, { backgroundColor: badge.bg }]}>
+      <View
+        style={[
+          styles.badge,
+          {
+            backgroundColor: badge.bg,
+            width: Math.round(44 * scale),
+            height: Math.round(44 * scale),
+            borderRadius: Math.round(6 * scale),
+          },
+        ]}
+      >
         {downloading || uploading ? (
           <ActivityIndicator color="#fff" size="small" />
         ) : (
-          <Text style={styles.badgeText}>{badge.label}</Text>
+          <Text
+            allowFontScaling={false}
+            style={[styles.badgeText, { fontSize: Math.round(12 * scale) }]}
+          >
+            {badge.label}
+          </Text>
         )}
       </View>
     </TouchableOpacity>

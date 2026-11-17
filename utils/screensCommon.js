@@ -5,9 +5,14 @@ import { RouterbackButton, headerBackButtonItems } from '@/components/index'
 function HeaderTitle({ children, tintColor }) {
   return (
     <Text
-      allowFontScaling={false}
       numberOfLines={1}
-      style={{ fontSize: 20, fontWeight: '700', color: tintColor || '#000' }}
+      maxFontSizeMultiplier={1.6}
+      style={{
+        fontSize: 20,
+        fontWeight: '700',
+        color: tintColor || '#000',
+        textAlign: 'center',
+      }}
     >
       {children}
     </Text>
@@ -43,6 +48,7 @@ export const screenOptionsHasTitle = {
   headerTintColor: '#000',
   headerBackVisible: false,
   headerShadowVisible: false,
+  headerTitleAlign: 'center',
   headerTitle: HeaderTitle,
   headerTitleStyle: {
     fontWeight: 'bold', // 字重
@@ -53,6 +59,7 @@ export const screenOptionsHasTitleBack = {
   headerTintColor: '#000',
   headerBackVisible: false,
   headerShadowVisible: false,
+  headerTitleAlign: 'center',
   headerTitle: HeaderTitle,
   headerTitleStyle: {
     fontWeight: 'bold', // 字重

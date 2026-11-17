@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Platform, Text, TextInput, View } from 'react-native'
+import { Platform, Text, TextInput, useWindowDimensions, View } from 'react-native'
 
 import { useTextCipherVersion } from '@/hooks/useOrgAesKey'
 import { textMessageBody } from '@/services/text-cipher'
@@ -22,8 +22,14 @@ export default function TextMessage({ message, isMine, selecting, onSelectionCha
     { start: number; end: number } | undefined
   >()
   const color = isMine ? '#fff' : '#4D4D4C'
+  // 和正文 Text 的 text-base / leading-6 对齐，并套上同样的 1.6 倍上限。
+  // iOS 的 TextInput 不会按系统字号放大 style 里的 fontSize，不自己乘的话长按选字时会变小。
+  const { fontScale } = useWindowDimensions()
+  const scale = Math.min(fontScale, 1.6)
+  const fontSize = 16 * scale
+  const lineHeight = 24 * scale
   // iOS Text 会把 lineHeight 多出的空间上下均分，TextInput 不会，选中时文字会偏下。
-  const iosGlyphNudge = Platform.OS === 'ios' ? -((24 - 19) / 2) : 0
+  const iosGlyphNudge = Platform.OS === 'ios' ? -((lineHeight - fontSize * (19 / 16)) / 2) : 0
 
   useEffect(() => {
     if (!selecting) {
@@ -52,6 +58,7 @@ export default function TextMessage({ message, isMine, selecting, onSelectionCha
           selectTextOnFocus
           // 安卓隐藏菜单会取消选区，长按就拖不出范围。
           contextMenuHidden={Platform.OS === 'ios'}
+          allowFontScaling={false}
           underlineColorAndroid="transparent"
           textAlignVertical="top"
           {...(forcedSelection ? { selection: forcedSelection } : {})}
@@ -61,8 +68,8 @@ export default function TextMessage({ message, isMine, selecting, onSelectionCha
             onSelectionChange?.(start, end)
           }}
           style={{
-            fontSize: 16,
-            lineHeight: 24,
+            fontSize,
+            lineHeight,
             color,
             paddingTop: 0,
             paddingBottom: 0,

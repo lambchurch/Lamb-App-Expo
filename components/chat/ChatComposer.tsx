@@ -15,6 +15,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -33,11 +34,9 @@ import {
   readClipboardImageNow,
 } from '@/utils/clipboardImage'
 
-const LINE_HEIGHT = 22
-const TWO_LINE_HEIGHT = LINE_HEIGHT * 2
-const INPUT_PAD_Y = Platform.OS === 'android' ? 0 : 4
-const MIN_BOX_HEIGHT = LINE_HEIGHT + (Platform.OS === 'android' ? 10 : INPUT_PAD_Y * 2)
-const MAX_BOX_HEIGHT = TWO_LINE_HEIGHT + (Platform.OS === 'android' ? 4 : INPUT_PAD_Y * 2)
+const BASE_LINE_HEIGHT = 22
+const BASE_FONT_SIZE = 16
+const FONT_SCALE_CAP = 1.6
 const INPUT_PAD_X = 12
 
 function previewBox(width: number, height: number) {
@@ -86,11 +85,22 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
   ref
 ) {
   const insets = useSafeAreaInsets()
+  const { fontScale } = useWindowDimensions()
+  const scale = Math.min(fontScale, FONT_SCALE_CAP)
+  const iconSize = Math.round(24 * scale)
+  const lineHeight = Math.round(BASE_LINE_HEIGHT * scale)
+  const fontSize = Math.round(BASE_FONT_SIZE * scale)
+  const twoLineHeight = lineHeight * 2
+  const inputPadY = Platform.OS === 'android' ? 0 : Math.round(4 * scale)
+  const minBoxHeight =
+    lineHeight + (Platform.OS === 'android' ? Math.round(10 * scale) : inputPadY * 2)
+  const maxBoxHeight =
+    twoLineHeight + (Platform.OS === 'android' ? Math.round(4 * scale) : inputPadY * 2)
   const [expanded, setExpanded] = useState(false)
   const [showOverlayEmoji, setShowOverlayEmoji] = useState(false)
   const [listening, setListening] = useState(false)
   const [innerWidth, setInnerWidth] = useState(0)
-  const [measuredHeight, setMeasuredHeight] = useState(LINE_HEIGHT)
+  const [measuredHeight, setMeasuredHeight] = useState(lineHeight)
   const overlayInputRef = useRef<TextInput>(null)
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [pasteMenu, setPasteMenu] = useState(false)
@@ -103,14 +113,11 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
   onChangeTextRef.current = onChangeText
 
   const textHeight = value
-    ? Math.max(measuredHeight, value.split('\n').length * LINE_HEIGHT)
-    : LINE_HEIGHT
-  const showExpand = textHeight > TWO_LINE_HEIGHT + 1
+    ? Math.max(measuredHeight, value.split('\n').length * lineHeight)
+    : lineHeight
+  const showExpand = textHeight > twoLineHeight + 1
   const contentLines = textHeight
-  const visibleHeight = Math.min(
-    MAX_BOX_HEIGHT,
-    Math.max(MIN_BOX_HEIGHT, contentLines + INPUT_PAD_Y * 2)
-  )
+  const visibleHeight = Math.min(maxBoxHeight, Math.max(minBoxHeight, contentLines + inputPadY * 2))
 
   const clearLongPress = () => {
     if (longPressTimer.current) {
@@ -192,12 +199,12 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
 
   useEffect(() => {
     if (!value) {
-      setMeasuredHeight(LINE_HEIGHT)
+      setMeasuredHeight(lineHeight)
       setExpanded(false)
       setShowOverlayEmoji(false)
       stopListening()
     }
-  }, [value, stopListening])
+  }, [value, stopListening, lineHeight])
 
   useSpeechRecognitionEvent('result', event => {
     if (voiceHoldGate.active) return
@@ -294,7 +301,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
         <View className="items-center justify-end">
           {showExpand && showKeyboard ? (
             <TouchableOpacity onPress={() => setExpanded(true)} hitSlop={8} className="pt-1">
-              <Icons.Ionicons name="expand-outline" size={18} color="#8C8C8C" />
+              <Icons.Ionicons name="expand-outline" size={Math.round(18 * scale)} color="#8C8C8C" />
             </TouchableOpacity>
           ) : null}
           <TouchableOpacity className="p-2" onPress={onVoicePress}>
@@ -304,7 +311,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
                   ? require('@/assets/images/icon-keyboard.png')
                   : require('@/assets/images/icon-voice.png')
               }
-              style={{ width: 24, height: 24 }}
+              style={{ width: iconSize, height: iconSize }}
             />
           </TouchableOpacity>
         </View>
@@ -314,17 +321,18 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
             {innerWidth > 0 ? (
               <Text
                 pointerEvents="none"
+                allowFontScaling={false}
                 style={{
                   position: 'absolute',
                   opacity: 0,
                   width: innerWidth,
-                  fontSize: 16,
-                  lineHeight: LINE_HEIGHT,
+                  fontSize,
+                  lineHeight,
                 }}
                 onLayout={event => {
                   const next = Math.ceil(event.nativeEvent.layout.height)
-                  if (next < LINE_HEIGHT) return
-                  const capped = Math.min(next, LINE_HEIGHT * 40)
+                  if (next < lineHeight) return
+                  const capped = Math.min(next, lineHeight * 40)
                   setMeasuredHeight(prev => (prev === capped ? prev : capped))
                 }}
               >
@@ -345,7 +353,8 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
               returnKeyType="send"
               submitBehavior="submit"
               onSubmitEditing={onSend}
-              textAlignVertical={visibleHeight > MIN_BOX_HEIGHT + 1 ? 'top' : 'center'}
+              allowFontScaling={false}
+              textAlignVertical={visibleHeight > minBoxHeight + 1 ? 'top' : 'center'}
               scrollEnabled={showExpand}
               onLayout={event => {
                 const next = Math.floor(event.nativeEvent.layout.width) - INPUT_PAD_X * 2
@@ -366,11 +375,11 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
               style={{
                 width: '100%',
                 height: visibleHeight,
-                maxHeight: MAX_BOX_HEIGHT,
-                fontSize: 16,
-                lineHeight: LINE_HEIGHT,
-                paddingTop: INPUT_PAD_Y,
-                paddingBottom: INPUT_PAD_Y,
+                maxHeight: maxBoxHeight,
+                fontSize,
+                lineHeight,
+                paddingTop: inputPadY,
+                paddingBottom: inputPadY,
                 paddingHorizontal: INPUT_PAD_X,
                 margin: 0,
                 ...(Platform.OS === 'android' ? { includeFontPadding: false } : {}),
@@ -390,7 +399,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
         <TouchableOpacity className="p-2" onPress={onEmojiPress}>
           <Image
             source={require('@/assets/images/icon-smiling.png')}
-            style={{ width: 24, height: 24 }}
+            style={{ width: iconSize, height: iconSize }}
           />
         </TouchableOpacity>
 
@@ -401,15 +410,28 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
             hitSlop={6}
             style={styles.miniSendHit}
           >
-            <View style={styles.miniSend}>
-              <Text style={styles.miniSendText}>发送</Text>
+            <View
+              style={[
+                styles.miniSend,
+                { height: Math.round(28 * scale), paddingHorizontal: Math.round(10 * scale) },
+              ]}
+            >
+              <Text
+                allowFontScaling={false}
+                style={[
+                  styles.miniSendText,
+                  { fontSize: Math.round(14 * scale), lineHeight: Math.round(18 * scale) },
+                ]}
+              >
+                发送
+              </Text>
             </View>
           </TouchableOpacity>
         ) : (
           <TouchableOpacity className="p-2" onPress={onMorePress}>
             <Image
               source={require('@/assets/images/icon-add.png')}
-              style={{ width: 24, height: 24 }}
+              style={{ width: iconSize, height: iconSize }}
             />
           </TouchableOpacity>
         )}
@@ -442,6 +464,7 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
             multiline
             autoFocus
             maxLength={500}
+            allowFontScaling={false}
             textAlignVertical="top"
             placeholder="发消息..."
             placeholderTextColor="#9CA3AF"
@@ -454,8 +477,8 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
             }}
             style={{
               flex: 1,
-              fontSize: 17,
-              lineHeight: 26,
+              fontSize: Math.round(17 * scale),
+              lineHeight: Math.round(26 * scale),
               paddingHorizontal: 20,
               paddingTop: 8,
               color: '#111',
@@ -482,14 +505,14 @@ const ChatComposer = forwardRef<TextInput, Props>(function ChatComposer(
             <TouchableOpacity onPress={toggleVoiceInput} hitSlop={10}>
               <Icons.Ionicons
                 name={listening ? 'mic' : 'mic-outline'}
-                size={26}
+                size={Math.round(26 * scale)}
                 color={listening ? '#1677FF' : '#666'}
               />
             </TouchableOpacity>
             <TouchableOpacity onPress={toggleOverlayEmoji} hitSlop={10}>
               <Icons.Ionicons
                 name={showOverlayEmoji ? 'keypad-outline' : 'happy-outline'}
-                size={26}
+                size={Math.round(26 * scale)}
                 color="#666"
               />
             </TouchableOpacity>

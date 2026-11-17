@@ -13,6 +13,8 @@ import {
   TextInput,
   Dimensions,
   Platform,
+  Modal,
+  useWindowDimensions,
 } from 'react-native'
 import Toast from 'react-native-toast-message'
 
@@ -23,6 +25,9 @@ import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
 
 export default function GroupDetail() {
   const router = useRouter()
+  const { fontScale } = useWindowDimensions()
+  const fontScaleCap = Math.min(fontScale, 1.6)
+  const noticeFontSize = Math.round(16 * fontScaleCap)
   const [isShowRemark, setIsShowRemark] = useState(false)
   const [remark, setRemark] = useState('')
   const [isShowNoticeEdit, setIsShowNoticeEdit] = useState(false)
@@ -34,6 +39,7 @@ export default function GroupDetail() {
   const editingNameRef = useRef(false)
   const editingNoticeRef = useRef(false)
   const [isNotice, setIsNotice] = useState(true)
+  const [previewAvatar, setPreviewAvatar] = useState(false)
   const [videoList, setVideoList] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}])
   const { id: groupId } = useLocalSearchParams()
   const isVerify = useVerify()
@@ -63,13 +69,6 @@ export default function GroupDetail() {
     }
     return {}
   }, [isSuccess, groupDetail])
-  const memberLists = useMemo(() => {
-    const participants = Array.isArray(groupDetailData?.participants)
-      ? groupDetailData.participants
-      : []
-    const shown = participants.slice(0, 9)
-    return [...shown, { isInvite: true }]
-  }, [groupDetailData])
   const isManager = useMemo(() => {
     const myId = userInfo?.userId
     if (!myId) return false
@@ -85,7 +84,25 @@ export default function GroupDetail() {
   const ITEM_MARGIN = 4
   const ITEM_SIZE = (screenWidth - ITEM_MARGIN * 4) / 3 // (屏幕宽度 - 总间距) / 3
   const ITEM_MARGIN_SIX = 5
-  const ITEM_SIZE_SIX = (screenWidth - ITEM_MARGIN_SIX * 4) / 6
+  const memberLabelSize = Math.round(12 * fontScaleCap)
+  const memberLabelHeight = Math.round(16 * fontScaleCap)
+  const memberContentWidth = screenWidth - 24
+  const memberMinItem = memberLabelSize * 4 + 4
+  let memberColumns = 6
+  while (
+    memberColumns > 3 &&
+    memberContentWidth / memberColumns - ITEM_MARGIN_SIX * 2 < memberMinItem
+  ) {
+    memberColumns -= 1
+  }
+  const ITEM_SIZE_SIX = memberContentWidth / memberColumns - ITEM_MARGIN_SIX * 2
+  const memberLists = useMemo(() => {
+    const participants = Array.isArray(groupDetailData?.participants)
+      ? groupDetailData.participants
+      : []
+    const shown = participants.slice(0, memberColumns * 2 - 1)
+    return [...shown, { isInvite: true }]
+  }, [groupDetailData, memberColumns])
   const startEditName = () => {
     setRemark(groupDetailData?.name || '')
     editingNameRef.current = true
@@ -170,9 +187,17 @@ export default function GroupDetail() {
         })
       }}
       hitSlop={12}
-      style={{ width: 30, height: 30, justifyContent: 'center', alignItems: 'center' }}
+      style={{
+        width: Math.round(30 * fontScaleCap),
+        height: Math.round(30 * fontScaleCap),
+        justifyContent: 'center',
+        alignItems: 'center',
+      }}
     >
-      <Image style={{ width: 24, height: 24 }} source={require('@/assets/icons/setting.png')} />
+      <Image
+        style={{ width: Math.round(24 * fontScaleCap), height: Math.round(24 * fontScaleCap) }}
+        source={require('@/assets/icons/setting.png')}
+      />
     </Pressable>
   )
 
@@ -186,6 +211,29 @@ export default function GroupDetail() {
           unstable_headerRightItems: () => plainHeaderItems(settingButton),
         }}
       />
+      <Modal
+        visible={previewAvatar}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setPreviewAvatar(false)}
+      >
+        <Pressable
+          style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center' }}
+          onPress={() => setPreviewAvatar(false)}
+        >
+          <Image
+            source={
+              groupDetailData?.avatar
+                ? { uri: groupDetailData.avatar }
+                : require('@/assets/images/friends.png')
+            }
+            style={{ width: '100%', height: '100%' }}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+          />
+        </Pressable>
+      </Modal>
       <View className="flex-1">
         {selectingNotice ? (
           <Pressable
@@ -199,11 +247,23 @@ export default function GroupDetail() {
           pointerEvents={selectingNotice ? 'box-none' : 'auto'}
         >
         <View className="flex justify-center items-center bg-white pb-3">
-          <Image
-            source={require('@/assets/images/friends.png')} // 静态资源路径
-            style={{ width: 45, height: 45 }}
-            className="inline-block  mb-1"
-          />
+          <Pressable onPress={() => setPreviewAvatar(true)}>
+            <Image
+              source={
+                groupDetailData?.avatar
+                  ? { uri: groupDetailData.avatar, width: 160, height: 160 }
+                  : require('@/assets/images/friends.png')
+              }
+              style={{
+                width: Math.round(64 * fontScaleCap),
+                height: Math.round(64 * fontScaleCap),
+                borderRadius: Math.round(16 * fontScaleCap),
+              }}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              className="inline-block mb-1"
+            />
+          </Pressable>
           <View className="flex flex-row justify-center items-center space-x-2 mt-1">
             {(!isManager || !isShowRemark) && (
               <Text className="text-lg font-bold text-xl ">
@@ -215,10 +275,15 @@ export default function GroupDetail() {
                 placeholder="请输入群聊名称"
                 value={remark}
                 onChangeText={setRemark}
+                allowFontScaling={false}
                 style={{
                   minWidth: 120,
-                  fontSize: 18,
-                  height: 40,
+                  fontSize: Math.round(20 * fontScaleCap),
+                  lineHeight: Math.round(28 * fontScaleCap),
+                  height: Math.round(40 * fontScaleCap),
+                  fontWeight: '700',
+                  textAlign: 'center',
+                  color: '#111',
                 }}
                 onSubmitEditing={saveGroupName}
                 autoFocus
@@ -228,7 +293,11 @@ export default function GroupDetail() {
             {isManager && !isShowRemark && (
               <TouchableOpacity onPress={startEditName}>
                 <Image
-                  style={{ width: 19, height: 15, tintColor: '#0F1828' }}
+                  style={{
+                    width: Math.round(19 * fontScaleCap),
+                    height: Math.round(15 * fontScaleCap),
+                    tintColor: '#0F1828',
+                  }}
                   source={require('@/assets/icons/user-edit.png')}
                 />
               </TouchableOpacity>
@@ -253,8 +322,8 @@ export default function GroupDetail() {
                   <TouchableOpacity
                     style={{
                       width: ITEM_SIZE_SIX,
-                      height: ITEM_SIZE_SIX + 15,
-                      margin: ITEM_MARGIN_SIX, // 每个边距的一半，实现均匀间距
+                      height: ITEM_SIZE_SIX + memberLabelHeight + 4,
+                      margin: ITEM_MARGIN_SIX,
                     }}
                     key="invite"
                     onPress={() => {
@@ -273,7 +342,19 @@ export default function GroupDetail() {
                         source={require('@/assets/icons/add.png')}
                       />
                     </View>
-                    <Text className="text-xs text-[#313131] text-center">邀请好友</Text>
+                    <Text
+                      numberOfLines={1}
+                      allowFontScaling={false}
+                      style={{
+                        width: '100%',
+                        fontSize: memberLabelSize,
+                        lineHeight: memberLabelHeight,
+                        textAlign: 'center',
+                        color: '#313131',
+                      }}
+                    >
+                      邀请好友
+                    </Text>
                   </TouchableOpacity>
                 )
               }
@@ -284,8 +365,8 @@ export default function GroupDetail() {
                 <TouchableOpacity
                   style={{
                     width: ITEM_SIZE_SIX,
-                    height: ITEM_SIZE_SIX + 15,
-                    margin: ITEM_MARGIN_SIX, // 每个边距的一半，实现均匀间距
+                    height: ITEM_SIZE_SIX + memberLabelHeight + 4,
+                    margin: ITEM_MARGIN_SIX,
                   }}
                   key={member?.id ?? index}
                   onPress={() => {}}
@@ -302,7 +383,17 @@ export default function GroupDetail() {
                       }
                       className="rounded-xl"
                     />
-                    <Text className="text-xs text-[#313131]" numberOfLines={1}>
+                    <Text
+                      numberOfLines={1}
+                      allowFontScaling={false}
+                      style={{
+                        width: '100%',
+                        fontSize: memberLabelSize,
+                        lineHeight: memberLabelHeight,
+                        textAlign: 'center',
+                        color: '#313131',
+                      }}
+                    >
                       {memberName}
                     </Text>
                   </View>
@@ -383,7 +474,7 @@ export default function GroupDetail() {
             </View>
           </View>
 
-          <View className="overflow-hidden px-4" style={{ height: 96 }}>
+          <View className="px-4 pb-3" style={{ minHeight: 96 }}>
             {isManager && isShowNoticeEdit ? (
               <TextInput
                 placeholder="请输入群公告"
@@ -392,7 +483,8 @@ export default function GroupDetail() {
                 multiline
                 textAlignVertical="top"
                 autoFocus
-                style={{ fontSize: 14, color: '#4D4D4C', height: 88 }}
+                allowFontScaling={false}
+                style={{ fontSize: noticeFontSize, lineHeight: Math.round(24 * fontScaleCap), color: '#4D4D4C', minHeight: 88 }}
               />
             ) : selectingNotice ? (
               <TextInput
@@ -405,6 +497,7 @@ export default function GroupDetail() {
                 contextMenuHidden={Platform.OS === 'ios'}
                 underlineColorAndroid="transparent"
                 textAlignVertical="top"
+                allowFontScaling={false}
                 {...(noticeSelection ? { selection: noticeSelection } : {})}
                 selectionColor="rgba(22,119,255,0.35)"
                 onSelectionChange={event => {
@@ -413,12 +506,8 @@ export default function GroupDetail() {
                     start < end ? noticeText.slice(start, end) : noticeText
                 }}
                 style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 16,
-                  right: 16,
-                  height: 96,
-                  fontSize: 14,
+                  fontSize: noticeFontSize,
+                  lineHeight: Math.round(24 * fontScaleCap),
                   color: '#4D4D4C',
                   padding: 0,
                   margin: 0,
@@ -430,7 +519,7 @@ export default function GroupDetail() {
                 disabled={!noticeText}
                 onLongPress={() => setSelectingNotice(true)}
               >
-                <Text>{noticeText || '暂无公告'}</Text>
+                <Text className="text-base leading-6 text-[#4D4D4C]">{noticeText || '暂无公告'}</Text>
               </Pressable>
             )}
           </View>

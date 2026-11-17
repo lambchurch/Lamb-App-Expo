@@ -12,6 +12,7 @@ import {
   Platform,
   Alert,
   Keyboard,
+  useWindowDimensions,
 } from 'react-native'
 import Toast from 'react-native-toast-message'
 import { v4 as uuidv4 } from 'uuid'
@@ -61,6 +62,8 @@ const EMPTY_MESSAGES: WSMessage[] = []
 
 export default function GroupChatScreen() {
   const router = useRouter()
+  const { fontScale } = useWindowDimensions()
+  const fontScaleCap = Math.min(fontScale, 1.6)
   const { id, name: groupName, avatar: groupAvatar, focusId, focusAt } = useLocalSearchParams()
   const focusMessageId = String(Array.isArray(focusId) ? focusId[0] : focusId || '')
   const focusCreatedAt = Number(Array.isArray(focusAt) ? focusAt[0] : focusAt)
@@ -1024,7 +1027,11 @@ export default function GroupChatScreen() {
       }}
       hitSlop={12}
     >
-      <Icons.Ionicons name="ellipsis-horizontal" size={24} color="#000" />
+      <Icons.Ionicons
+        name="ellipsis-horizontal"
+        size={Math.round(24 * fontScaleCap)}
+        color="#000"
+      />
     </Pressable>
   )
 

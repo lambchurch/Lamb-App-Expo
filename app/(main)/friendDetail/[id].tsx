@@ -12,6 +12,7 @@ import {
   Dimensions,
   ScrollView,
   Modal,
+  useWindowDimensions,
 } from 'react-native'
 
 import { LoginBtn, ShowWrapper, RouterbackButton } from '@/components'
@@ -24,6 +25,8 @@ const DEFAULT_AVATAR = require('@/assets/images/friends.png')
 
 export default function FriendDetail() {
   const router = useRouter()
+  const { fontScale } = useWindowDimensions()
+  const fontScaleCap = Math.min(fontScale, 1.6)
   const [isShowRemark, setIsShowRemark] = useState(false)
   const [remark, setRemark] = useState('')
   const [isNotice, setIsNotice] = useState(true)
@@ -110,10 +113,16 @@ export default function FriendDetail() {
   const headerRightButtons = isFriend ? (
     <View className="flex flex-row items-center space-x-4">
       <Pressable onPress={() => {}} hitSlop={8}>
-        <Image style={{ width: 24, height: 24 }} source={require('@/assets/icons/sc.png')} />
+        <Image
+          style={{ width: Math.round(24 * fontScaleCap), height: Math.round(24 * fontScaleCap) }}
+          source={require('@/assets/icons/sc.png')}
+        />
       </Pressable>
       <Pressable onPress={goToFriendSetting} hitSlop={8}>
-        <Image style={{ width: 24, height: 24 }} source={require('@/assets/icons/setting.png')} />
+        <Image
+          style={{ width: Math.round(24 * fontScaleCap), height: Math.round(24 * fontScaleCap) }}
+          source={require('@/assets/icons/setting.png')}
+        />
       </Pressable>
     </View>
   ) : null
@@ -168,12 +177,16 @@ export default function FriendDetail() {
               {isShowRemark && (
                 <TextInput
                   placeholder="请输入备注姓名"
-                  value={remark} // 绑定状态值
-                  onChangeText={setRemark} // 设置值改变时的回调
+                  value={remark}
+                  onChangeText={setRemark}
+                  allowFontScaling={false}
                   style={{
                     minWidth: 120,
-                    fontSize: 12,
-                    height: 20,
+                    fontSize: Math.round(16 * fontScaleCap),
+                    lineHeight: Math.round(22 * fontScaleCap),
+                    height: Math.round(32 * fontScaleCap),
+                    textAlign: 'center',
+                    color: '#6f747e',
                   }}
                   onSubmitEditing={() => {
                     // 用户按下回车键时的处理
@@ -186,7 +199,11 @@ export default function FriendDetail() {
               {!isShowRemark && (
                 <TouchableOpacity onPress={() => setIsShowRemark(true)}>
                   <Image
-                    style={{ width: 15, height: 12, tintColor: '#6f747e' }}
+                    style={{
+                      width: Math.round(15 * fontScaleCap),
+                      height: Math.round(12 * fontScaleCap),
+                      tintColor: '#6f747e',
+                    }}
                     source={require('@/assets/icons/user-edit.png')}
                   />
                 </TouchableOpacity>

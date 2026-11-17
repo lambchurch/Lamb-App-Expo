@@ -196,12 +196,15 @@ export default function FriendsScreen() {
           title: '好友',
         }}
       />
-      <View className="flex flex-row px-4 bg-white">
-        <View className="w-11/12">
-          <Search className="flex-1" onPress={() => router.push('/search')} />
+      <View className="flex-row items-center bg-white px-4">
+        <View className="flex-1">
+          <Search onPress={() => router.push('/search')} />
         </View>
-        <TouchableOpacity onPress={() => goToAddFriendSearch()}>
-          <Icons.Feather name="user-plus" size={28} className="icon text-[#1677FF] ml-2" />
+        <TouchableOpacity
+          className="ml-2 h-9 w-9 items-center justify-center"
+          onPress={() => goToAddFriendSearch()}
+        >
+          <Icons.Feather name="user-plus" size={28} color="#1677FF" />
         </TouchableOpacity>
       </View>
       {addfriendData?.data?.items.length > 0 && (
@@ -215,11 +218,8 @@ export default function FriendsScreen() {
               />
               <Text className="ml-4">新的朋友</Text>
             </View>
-            <View
-              className="rounded-full bg-[#1677FF] items-center justify-center"
-              style={{ width: 18, height: 18 }}
-            >
-              <Text className="text-white">{addfriendData.data?.items.length}</Text>
+            <View className="min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#1677FF] px-1">
+              <Text className="text-xs text-white">{addfriendData.data?.items.length}</Text>
             </View>
           </View>
         </TouchableOpacity>
@@ -265,8 +265,8 @@ export default function FriendsScreen() {
                         : require('@/assets/images/friends.png')
                     }
                   />
-                  <View className="flex-1 h-14 flex-row items-center ml-4 border-b border-[#000]/5">
-                    <Text className="text-base">
+                  <View className="ml-4 min-h-[56px] flex-1 flex-row items-center border-b border-[#000]/5">
+                    <Text className="flex-1 text-base" numberOfLines={1}>
                       {person.displayName || person.nickname || '未知好友'}
                     </Text>
                   </View>
@@ -292,8 +292,10 @@ export default function FriendsScreen() {
                         : require('@/assets/images/friends.png')
                     }
                   />
-                  <View className="flex-1 h-14 flex-row items-center ml-4 border-b border-[#000]/5">
-                    <Text className="text-base">{item.data.name || '未知群组'}</Text>
+                  <View className="ml-4 min-h-[56px] flex-1 flex-row items-center border-b border-[#000]/5">
+                    <Text className="flex-1 text-base" numberOfLines={1}>
+                      {item.data.name || '未知群组'}
+                    </Text>
                   </View>
                 </TouchableOpacity>
               )

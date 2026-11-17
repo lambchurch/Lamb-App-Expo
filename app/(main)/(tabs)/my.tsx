@@ -14,6 +14,7 @@ import {
   TextInput,
   Modal,
   Alert,
+  useWindowDimensions,
 } from 'react-native'
 import Toast from 'react-native-toast-message'
 
@@ -39,6 +40,8 @@ const versionLabel =
 
 export default function StartScreen() {
   const router = useRouter()
+  const { fontScale } = useWindowDimensions()
+  const fontScaleCap = Math.min(fontScale, 1.6)
   const { userInfo, isVerify, isLoading: userloading } = useUserInfo()
   const [isShowRemark, setIsShowRemark] = useState(false)
   const [remark, setRemark] = useState(userInfo?.displayName)
@@ -201,12 +204,17 @@ export default function StartScreen() {
             {isShowRemark && (
               <TextInput
                 placeholder="请输入名称"
-                value={remark} // 绑定状态值
-                onChangeText={setRemark} // 设置值改变时的回调
+                value={remark}
+                onChangeText={setRemark}
+                allowFontScaling={false}
                 style={{
                   minWidth: 120,
-                  fontSize: 18,
-                  height: 40,
+                  fontSize: Math.round(20 * fontScaleCap),
+                  lineHeight: Math.round(28 * fontScaleCap),
+                  height: Math.round(40 * fontScaleCap),
+                  fontWeight: '700',
+                  textAlign: 'center',
+                  color: '#111',
                 }}
                 onSubmitEditing={() => {
                   // 用户按下回车键时的处理
@@ -220,7 +228,11 @@ export default function StartScreen() {
             {!isShowRemark && (
               <TouchableOpacity onPress={() => setIsShowRemark(true)}>
                 <Image
-                  style={{ width: 19, height: 15, tintColor: '#0F1828' }}
+                  style={{
+                    width: Math.round(19 * fontScaleCap),
+                    height: Math.round(15 * fontScaleCap),
+                    tintColor: '#0F1828',
+                  }}
                   source={require('@/assets/icons/user-edit.png')}
                 />
               </TouchableOpacity>

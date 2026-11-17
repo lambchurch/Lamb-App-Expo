@@ -1,4 +1,11 @@
-/** 界面按固定字号排版，不跟随系统「更大字体」，避免行高和单行文字被裁切。 */
+/**
+ * 正文字号跟随系统设置放大，方便老年用户。
+ * 封顶 1.6 倍：盖住「显示与亮度 › 文字大小」滑杆的最大档，
+ * 又避免辅助功能里的超大字号把固定高度的导航栏和输入框撑破。
+ * 列表行不要写死 height，用 minHeight + flex + numberOfLines 让行高跟着字号长。
+ */
+const MAX_FONT_SIZE_MULTIPLIER = 1.6
+
 module.exports = function limitFontScaling({ types: t }) {
   const targets = new Set(['Text', 'TextInput'])
 
@@ -20,7 +27,7 @@ module.exports = function limitFontScaling({ types: t }) {
         path.node.attributes.push(
           t.jsxAttribute(
             t.jsxIdentifier('maxFontSizeMultiplier'),
-            t.jsxExpressionContainer(t.numericLiteral(1))
+            t.jsxExpressionContainer(t.numericLiteral(MAX_FONT_SIZE_MULTIPLIER))
           )
         )
       },

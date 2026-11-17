@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { Pressable, View, Text, StyleSheet, Dimensions } from 'react-native'
+import { Pressable, View, Text, StyleSheet, useWindowDimensions } from 'react-native'
 
 import Icons from '@/components/common/Icons'
 
@@ -40,10 +40,10 @@ export function useMessageActionMenu() {
   return useContext(MenuContext)
 }
 
-const SCREEN = Dimensions.get('window')
 const ITEM_W = 88
 const MENU_H = 78
 const HOLE_PAD = 28
+const FONT_SCALE_CAP = 1.6
 
 export function MessageActionMenuProvider({
   children,
@@ -94,13 +94,19 @@ function MenuOverlay({
 }) {
   const wrapRef = useRef<View>(null)
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null)
+  const { width: screenWidth, fontScale } = useWindowDimensions()
+  const scale = Math.min(fontScale, FONT_SCALE_CAP)
+  const itemW = Math.round(ITEM_W * scale)
+  const menuH = Math.round(MENU_H * scale)
+  const iconSize = Math.round(22 * scale)
+  const labelSize = Math.round(12 * scale)
 
   useEffect(() => {
     wrapRef.current?.measureInWindow((x, y) => setOrigin({ x, y }))
   }, [config.anchor])
 
   const count = [config.showCopy, config.showQuote, config.showLocate].filter(Boolean).length
-  const menuW = Math.max(1, count) * ITEM_W + 8
+  const menuW = Math.max(1, count) * itemW + Math.round(8 * scale)
   const local = origin
     ? {
         x: config.anchor.x - origin.x,
@@ -112,10 +118,10 @@ function MenuOverlay({
 
   const left = Math.min(
     Math.max(12, local.x + local.width / 2 - menuW / 2),
-    SCREEN.width - menuW - 12
+    screenWidth - menuW - 12
   )
-  const placeAbove = local.y > MENU_H + 56
-  const top = placeAbove ? local.y - MENU_H - 10 : local.y + local.height + 10
+  const placeAbove = local.y > menuH + 56
+  const top = placeAbove ? local.y - menuH - 10 : local.y + local.height + 10
   const hole = {
     x: Math.max(0, local.x - HOLE_PAD),
     y: Math.max(0, local.y - HOLE_PAD),
@@ -144,23 +150,34 @@ function MenuOverlay({
         ]}
         onPress={onRequestClose}
       />
-      <View style={[styles.menu, { left, top, width: menuW }]}>
+      <View
+        style={[
+          styles.menu,
+          { left, top, width: menuW, height: menuH, borderRadius: Math.round(12 * scale) },
+        ]}
+      >
         {config.showCopy ? (
-          <Pressable style={styles.item} onPress={config.onCopy}>
-            <Icons.Ionicons name="copy-outline" size={22} color="#fff" />
-            <Text style={styles.label}>复制</Text>
+          <Pressable style={[styles.item, { minWidth: itemW }]} onPress={config.onCopy}>
+            <Icons.Ionicons name="copy-outline" size={iconSize} color="#fff" />
+            <Text allowFontScaling={false} style={[styles.label, { fontSize: labelSize }]}>
+              复制
+            </Text>
           </Pressable>
         ) : null}
         {config.showQuote ? (
-          <Pressable style={styles.item} onPress={config.onQuote}>
-            <Icons.Ionicons name="arrow-undo-outline" size={22} color="#fff" />
-            <Text style={styles.label}>引用</Text>
+          <Pressable style={[styles.item, { minWidth: itemW }]} onPress={config.onQuote}>
+            <Icons.Ionicons name="arrow-undo-outline" size={iconSize} color="#fff" />
+            <Text allowFontScaling={false} style={[styles.label, { fontSize: labelSize }]}>
+              引用
+            </Text>
           </Pressable>
         ) : null}
         {config.showLocate ? (
-          <Pressable style={styles.item} onPress={config.onLocate}>
-            <Icons.Ionicons name="locate-outline" size={22} color="#fff" />
-            <Text style={styles.label}>定位到原文</Text>
+          <Pressable style={[styles.item, { minWidth: itemW }]} onPress={config.onLocate}>
+            <Icons.Ionicons name="locate-outline" size={iconSize} color="#fff" />
+            <Text allowFontScaling={false} style={[styles.label, { fontSize: labelSize }]}>
+              定位到原文
+            </Text>
           </Pressable>
         ) : null}
       </View>
@@ -177,7 +194,6 @@ const styles = StyleSheet.create({
   },
   menu: {
     position: 'absolute',
-    height: MENU_H,
     backgroundColor: 'rgba(50,50,50,0.96)',
     borderRadius: 12,
     flexDirection: 'row',
@@ -187,7 +203,6 @@ const styles = StyleSheet.create({
     zIndex: 20,
   },
   item: {
-    minWidth: ITEM_W,
     paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
@@ -195,6 +210,5 @@ const styles = StyleSheet.create({
   },
   label: {
     color: '#fff',
-    fontSize: 12,
   },
 })

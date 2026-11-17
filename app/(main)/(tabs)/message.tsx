@@ -3,7 +3,7 @@ import dayjs from 'dayjs'
 import { Image } from 'expo-image'
 import { Stack, useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { TouchableOpacity, View, Text, Animated } from 'react-native'
+import { TouchableOpacity, View, Text, Animated, useWindowDimensions } from 'react-native'
 import Swipeable from 'react-native-gesture-handler/Swipeable'
 
 import exportPng from '@/assets/icons/export.png'
@@ -35,6 +35,8 @@ function formatConversationTime(ts: number) {
 
 export default function StartScreen() {
   const router = useRouter()
+  const { fontScale } = useWindowDimensions()
+  const fontScaleCap = Math.min(fontScale, 1.6)
   const dispatch = useAppDispatch()
   const conversationPreviews = useAppSelector(
     (state: any) => state.messages?.conversationPreviews ?? []
@@ -178,15 +180,16 @@ export default function StartScreen() {
         }}
       />
 
-      <View className="flex flex-row pl-4 pr-2 bg-white">
-        <View className="flex-1 mr-2">
-          <Search className="flex-1" onPress={() => router.push('/search')} />
+      <View className="flex-row items-center bg-white py-2 pl-4 pr-2">
+        <View className="mr-2 flex-1">
+          <Search onPress={() => router.push('/search')} />
         </View>
-        <View className="w-8 h-8 bg-[#1677FF] justify-center items-center rounded-lg">
-          <TouchableOpacity onPress={() => setMenuShow(true)}>
-            <Icons.Ionicons name="add-sharp" size={24} className="icon text-[#fff]" />
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity
+          className="h-9 w-9 items-center justify-center rounded-lg bg-[#1677FF]"
+          onPress={() => setMenuShow(true)}
+        >
+          <Icons.Ionicons name="add-sharp" size={24} color="#fff" />
+        </TouchableOpacity>
       </View>
       <View className="flex-1 bg-[#fafbfc] pt-4">
         <FlashList
@@ -220,10 +223,14 @@ export default function StartScreen() {
           onPress={() => setMenuShow(false)}
         >
           <Animated.View
-            className="h-32 w-28 bg-[#1677FF] absolute right-2 top-14 rounded-xl p-3 justify-between top-0"
+            className="absolute right-2 top-14 rounded-xl bg-[#1677FF]"
             style={{
               opacity: fadeAnim,
               transform: [{ scale: scaleAnim }],
+              alignSelf: 'flex-end',
+              paddingVertical: Math.round(8 * fontScaleCap),
+              paddingHorizontal: Math.round(12 * fontScaleCap),
+              borderRadius: Math.round(12 * fontScaleCap),
             }}
           >
             {menulist.map(item => {
@@ -235,12 +242,33 @@ export default function StartScreen() {
                     setMenuShow(false)
                   }}
                 >
-                  <View className="h-6 flex-row items-center">
+                  <View
+                    className="flex-row items-center"
+                    style={{
+                      minHeight: Math.round(28 * fontScaleCap),
+                      paddingVertical: Math.round(4 * fontScaleCap),
+                    }}
+                  >
                     <Image
-                      source={item.icon} // 静态资源路径
-                      style={{ width: 16, height: 16 }}
+                      source={item.icon}
+                      style={{
+                        width: Math.round(16 * fontScaleCap),
+                        height: Math.round(16 * fontScaleCap),
+                      }}
                     />
-                    <Text className="text-white text-sm ml-2 font-semibold">{item.text}</Text>
+                    <Text
+                      allowFontScaling={false}
+                      numberOfLines={1}
+                      style={{
+                        marginLeft: Math.round(8 * fontScaleCap),
+                        fontSize: Math.round(14 * fontScaleCap),
+                        lineHeight: Math.round(20 * fontScaleCap),
+                        fontWeight: '600',
+                        color: '#fff',
+                      }}
+                    >
+                      {item.text}
+                    </Text>
                   </View>
                 </TouchableOpacity>
               )
@@ -279,8 +307,8 @@ const MessageItem = ({
     dragX: Animated.AnimatedInterpolation<number>
   ) => {
     const trans = dragX.interpolate({
-      inputRange: [-210, 0],
-      outputRange: [0, 210],
+      inputRange: [-264, 0],
+      outputRange: [0, 264],
       extrapolate: 'clamp',
     })
 
@@ -295,8 +323,8 @@ const MessageItem = ({
         style={{ transform: [{ translateX: trans }], opacity }}
       >
         <TouchableOpacity
-          className="bg-[#FF9500] items-center justify-end"
-          style={{ width: 70 }}
+          className="items-center justify-center bg-[#FF9500] px-1"
+          style={{ width: 88 }}
           onPress={() => {
             onTogglePinned()
             swipeableRef.current?.close()
@@ -308,58 +336,61 @@ const MessageItem = ({
             color="#FFFFFF"
             style={{ marginBottom: 8 }}
           />
-          <Text className="text-white font-medium text-xs mb-2">
+          <Text className="mt-1 text-center text-xs font-medium text-white" numberOfLines={1}>
             {data.pinned ? '取消置顶' : '置顶'}
           </Text>
         </TouchableOpacity>
         {!data.muted && (
           <TouchableOpacity
-            className="bg-[#9A9A9A]  items-center justify-end"
-            style={{ width: 70 }}
+            className="items-center justify-center bg-[#9A9A9A] px-1"
+            style={{ width: 88 }}
             onPress={() => {
               onToggleMuted()
               swipeableRef.current?.close()
             }}
           >
             <Image
-              className="mb-2"
               style={{ width: 24, height: 24, tintColor: '#FFFFFF' }}
               source={require('@/assets/icons/bell_close.png')}
             />
-            <Text className="text-white font-medium text-xs mb-2">关闭通知</Text>
+            <Text className="mt-1 text-center text-xs font-medium text-white" numberOfLines={1}>
+              关闭通知
+            </Text>
           </TouchableOpacity>
         )}
         {data.muted && (
           <TouchableOpacity
-            className="bg-[#1677FF]  items-center justify-end"
-            style={{ width: 70 }}
+            className="items-center justify-center bg-[#1677FF] px-1"
+            style={{ width: 88 }}
             onPress={() => {
               onToggleMuted()
               swipeableRef.current?.close()
             }}
           >
             <Image
-              className="mb-2"
               style={{ width: 24, height: 24, tintColor: '#FFFFFF' }}
               source={require('@/assets/icons/bell_open.png')}
             />
-            <Text className="text-white font-medium text-xs mb-2">开启通知</Text>
+            <Text className="mt-1 text-center text-xs font-medium text-white" numberOfLines={1}>
+              开启通知
+            </Text>
           </TouchableOpacity>
         )}
         <TouchableOpacity
-          className="bg-[#FF3343] items-center justify-end"
-          style={{ width: 70 }}
+          className="items-center justify-center bg-[#FF3343] px-1"
+          style={{ width: 88 }}
           onPress={() => {
             onDelete()
             swipeableRef.current?.close()
           }}
         >
           <Image
-            className="mb-2"
             style={{ width: 24, height: 24, tintColor: '#FFFFFF' }}
             source={require('@/assets/icons/icon_delete.png')}
           />
-          <Text className="text-white font-medium text-xs mb-2">删除对话</Text>
+          <Text className="mt-1 text-center text-xs font-medium text-white" numberOfLines={1}>
+            删除对话
+          </Text>
         </TouchableOpacity>
       </Animated.View>
     )
@@ -381,10 +412,10 @@ const MessageItem = ({
       }}
       onSwipeableWillOpen={handleSwipeableWillOpen}
     >
-      <TouchableOpacity className="flex flex-row px-4 items-center bg-white" onPress={onPress}>
+      <TouchableOpacity className="flex-row items-center bg-white px-4" onPress={onPress}>
         <Image
-          className="rounded-lg my-2 "
-          style={{ width: 45, height: 45 }}
+          className="my-3 rounded-lg"
+          style={{ width: 48, height: 48 }}
           contentFit="cover"
           cachePolicy="memory-disk"
           recyclingKey={data.avatar || `chat-${data.chatKey}`}
@@ -394,23 +425,26 @@ const MessageItem = ({
               : require('@/assets/images/friends.png')
           }
         />
-        <View
-          className="flex-row  ml-2 border-b border-[#000]/5  flex-1 py-2 flex-wrap "
-          style={{
-            height: 68,
-          }}
-        >
-          <View className="flex-row justify-between w-full">
-            <Text className="text-base font-medium text-[#333]">
+        <View className="ml-3 min-h-[68px] flex-1 justify-center border-b border-[#000]/5 py-3">
+          <View className="flex-row items-center">
+            <Text className="flex-1 text-base font-medium text-[#333]" numberOfLines={1}>
               {data.name || (data.dtype === 'group' ? '群聊' : '好友')}
             </Text>
-            <Text className="text-xs text-[#333] ">{formatConversationTime(data.lastTime)}</Text>
+            <Text className="ml-2 text-xs text-[#333]" numberOfLines={1} style={{ flexShrink: 0 }}>
+              {formatConversationTime(data.lastTime)}
+            </Text>
           </View>
-          <View className="w-full mt-1 flex-row items-center">
-            <Text numberOfLines={1} ellipsizeMode="tail" className="flex-1 text-[#999]">
+          <View className="mt-1 flex-row items-center">
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              className={`flex-1 text-[#999] ${data.draft?.trim() ? 'text-base' : ''}`}
+            >
               {data.draft?.trim() ? (
-                <Text>
-                  <Text style={{ color: '#FA5151' }}>[草稿] </Text>
+                <Text className="text-base">
+                  <Text className="text-base" style={{ color: '#FA5151' }}>
+                    [草稿]{' '}
+                  </Text>
                   {data.draft.replace(/\s+/g, ' ').trim()}
                 </Text>
               ) : (
@@ -419,18 +453,18 @@ const MessageItem = ({
             </Text>
             {data.muted && (
               <Image
-                className="ml-1"
-                style={{ width: 18, height: 18, tintColor: '#999999' }}
+                className="ml-2"
+                style={{ width: 18, height: 18, tintColor: '#999999', flexShrink: 0 }}
                 source={require('@/assets/icons/bell_close.png')}
               />
             )}
 
             {data.unread > 0 && (
               <View
-                className="rounded-full bg-[#1677FF] items-center justify-center ml-1"
-                style={{ width: 18, height: 18 }}
+                className="ml-2 min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#1677FF] px-1"
+                style={{ flexShrink: 0 }}
               >
-                <Text className="text-white text-xs">{data.unread > 99 ? '99+' : data.unread}</Text>
+                <Text className="text-xs text-white">{data.unread > 99 ? '99+' : data.unread}</Text>
               </View>
             )}
           </View>
