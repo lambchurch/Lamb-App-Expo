@@ -15,10 +15,11 @@ export default function Search(props) {
   return (
     <TouchableOpacity
       onPress={handleSearch}
-      className="flex flex-row rounded-lg bg-zinc-200/80 justify-center items-center p-1 w-full"
+      className="flex w-full flex-row items-center justify-center rounded-lg bg-zinc-200/80 px-2 py-2"
+      style={{ minHeight: 36 }}
     >
       <Icons.EvilIcons name="search" size={24} color="#b5bec4" />
-      <Text className="py-1 bg-transparent outline-none cursor-pointer text-gray-400 focus:border-none">
+      <Text className="ml-1 text-base text-gray-400" numberOfLines={1}>
         搜索
       </Text>
     </TouchableOpacity>

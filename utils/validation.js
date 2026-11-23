@@ -4,6 +4,7 @@ export const logInSchema = Yup.object().shape({
   // email: Yup.string().required('账户邮箱必填').email('请输入正确邮箱'),
   mobile: Yup.string().required('请输入手机号码'),
   password: Yup.string().required('请输入登录密码').min(6, '密码长度最小6位'),
+  rememberPassword: Yup.boolean(),
   isAgree: Yup.boolean().oneOf([true], '必须同意用户协议和隐私政策'),
 })
 
@@ -12,11 +13,30 @@ export const registerSchema = Yup.object().shape({
   email: Yup.string().required('账户邮箱必填').email('请输入正确邮箱'),
   vcode: Yup.string().required('请输入验证码'),
   cellPhone: Yup.string().required('请输入手机号'),
+  displayName: Yup.string().trim().required('请输入昵称'),
   pwd: Yup.string().required('请输入登录密码').min(6, '密码长度最小6位'),
   confirmPassword: Yup.string()
     .required('请再次输入确认密码')
     .oneOf([Yup.ref('pwd'), null], '确认密码有误'),
   isAgree: Yup.boolean().oneOf([true], '必须同意用户协议和隐私政策'),
+})
+
+const newPasswordRule = Yup.string()
+  .required('请输入新密码')
+  .min(6, '密码长度为6-20位')
+  .max(20, '密码长度为6-20位')
+  .matches(/^\S+$/, '密码不能包含空格')
+
+export const modifyPasswordSchema = Yup.object().shape({
+  oldPassword: Yup.string().required('请输入原密码').min(6, '密码长度最小6位'),
+  newPassword: newPasswordRule.test(
+    'not-same',
+    '新密码不能与原密码相同',
+    (value, context) => !value || value !== context.parent.oldPassword
+  ),
+  confirmPassword: Yup.string()
+    .required('请再次输入新密码')
+    .oneOf([Yup.ref('newPassword')], '两次输入的新密码不一致'),
 })
 
 export const categorySchema = Yup.object().shape({

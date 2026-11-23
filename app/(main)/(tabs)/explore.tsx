@@ -1,5 +1,5 @@
 import { Stack, useRouter } from 'expo-router'
-import { Image, TouchableOpacity, View } from 'react-native'
+import { TouchableOpacity, View } from 'react-native'
 
 import { LoginBtn, ShowWrapper } from '@/components'
 import { screenOptionsHasTitle } from '@/utils'

@@ -5,18 +5,21 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  Pressable,
   KeyboardAvoidingView,
   Platform,
   Alert,
 } from 'react-native'
 
-import { RouterbackButton, Icons } from '@/components'
-import { screenDefaultOptions } from '@/utils'
+import { useJoinOrgMutation } from '@/services'
+import { plainHeaderItems, screenDefaultOptions } from '@/utils'
 
 export default function InvitationCodeScreen() {
   const router = useRouter()
   const [code, setCode] = useState(['', '', '', '', '', ''])
   const inputs = useRef([])
+  const joiningRef = useRef(false)
+  const [joinOrg, { isLoading: isJoining }] = useJoinOrgMutation()
 
   // 处理输入变化
   const handleChangeText = (text, index) => {
@@ -75,32 +78,47 @@ export default function InvitationCodeScreen() {
     inputs.current[0]?.focus()
   }
 
-  // 提交邀请码
-  const handleSubmit = invitationCode => {
-    console.log('提交的邀请码:', invitationCode)
-    router.dismissAll()
-    // router.replace('/login')
+  const goToMessage = () => {
+    if (router.canDismiss()) {
+      router.dismissAll()
+    }
     router.replace('/message')
+  }
+
+  // 提交邀请码
+  const handleSubmit = async invitationCode => {
+    if (joiningRef.current) return
+    joiningRef.current = true
+    try {
+      await joinOrg({ code: invitationCode }).unwrap()
+      goToMessage()
+    } catch (err) {
+      Alert.alert('提示', err?.data?.msg || err?.msg || '加入组织失败')
+    } finally {
+      joiningRef.current = false
+    }
   }
 
   // 跳过
   const handleSkip = () => {
-    router.dismissAll()
-    router.replace('/login')
+    goToMessage()
   }
+
+  const skipButton = (
+    <Pressable onPress={handleSkip} hitSlop={12}>
+      <Text className="text-black" style={{ fontSize: 20 }}>
+        跳过
+      </Text>
+    </Pressable>
+  )
 
   return (
     <>
       <Stack.Screen
         options={{
           ...screenDefaultOptions,
-          headerRight: () => (
-            <TouchableOpacity onPress={handleSkip}>
-              <Text className="text-black" style={{ fontSize: 20 }}>
-                跳过
-              </Text>
-            </TouchableOpacity>
-          ),
+          headerRight: () => skipButton,
+          unstable_headerRightItems: () => plainHeaderItems(skipButton),
         }}
       />
 
@@ -150,12 +168,12 @@ export default function InvitationCodeScreen() {
           {/* 确认按钮 */}
           <TouchableOpacity
             className={`mt-16 py-4 rounded-xl items-center ${
-              code.every(d => d !== '') ? 'bg-[#1677FF]' : 'bg-[#E5E5E5]'
+              code.every(d => d !== '') && !isJoining ? 'bg-[#1677FF]' : 'bg-[#E5E5E5]'
             }`}
-            disabled={!code.every(d => d !== '')}
+            disabled={!code.every(d => d !== '') || isJoining}
             onPress={() => handleSubmit(code.join(''))}
           >
-            <Text className="text-white text-lg font-semibold">确认</Text>
+            <Text className="text-white text-lg font-semibold">{isJoining ? '加入中...' : '确认'}</Text>
           </TouchableOpacity>
 
           {/* 清空按钮 */}

@@ -1,8 +1,8 @@
+import { Image } from 'expo-image'
 import * as React from 'react'
 import {
   Text,
   View,
-  Image,
   Animated,
   Pressable,
   ImageSourcePropType,

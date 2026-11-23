@@ -43,7 +43,7 @@ export default function CheckBoxField(props) {
           toggleCheckbox()
         }}
       />
-      <DisplayError errors={errors} />
+      {'errors' in props && <DisplayError errors={errors} />}
     </View>
   )
 }

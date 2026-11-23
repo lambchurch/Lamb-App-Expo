@@ -1,7 +1,7 @@
+import { Image } from 'expo-image'
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  Image,
   TouchableOpacity,
   View,
   Text,
@@ -11,17 +11,28 @@ import {
 } from 'react-native'
 
 import { LoginBtn, HandleResponse } from '@/components'
+import { useUserInfo } from '@/hooks'
 import { usePostNewFriendsRequestMutation } from '@/services'
 import { screenOptionsHasTitleBack } from '@/utils'
 export default function addFriendDetail() {
   const router = useRouter()
-  const { id, displayName, avatar } = useLocalSearchParams()
-  const [remark, setRemark] = useState('')
+  const { userInfo } = useUserInfo()
+  const { id, displayName, avatar, returnGroupId, returnGroupName, returnGroupAvatar } =
+    useLocalSearchParams()
+  const groupReturnId = String(Array.isArray(returnGroupId) ? returnGroupId[0] : returnGroupId || '')
+  const myName = userInfo?.displayName || userInfo?.nickname || ''
+  const [remark, setRemark] = useState(myName ? `你好，我是${myName}` : '')
+  const [remarkEdited, setRemarkEdited] = useState(false)
+
+  useEffect(() => {
+    if (!remarkEdited && myName) setRemark(`你好，我是${myName}`)
+  }, [myName, remarkEdited])
   console.log('id', id, 'displayName', displayName, avatar)
   const [postNewfriends, { data, isSuccess, isError, isLoading, error }] =
     usePostNewFriendsRequestMutation()
 
   const remarkChange = value => {
+    setRemarkEdited(true)
     setRemark(value)
   }
   const submit = () => {
@@ -34,6 +45,16 @@ export default function addFriendDetail() {
   }
   const onSuccess = () => {
     if (data.code == 20000) {
+      if (groupReturnId) {
+        router.dismissTo({
+          pathname: `/chats/groups/${groupReturnId}`,
+          params: {
+            name: Array.isArray(returnGroupName) ? returnGroupName[0] : returnGroupName,
+            avatar: Array.isArray(returnGroupAvatar) ? returnGroupAvatar[0] : returnGroupAvatar,
+          },
+        })
+        return
+      }
       router.replace('/friends')
     }
   }
@@ -57,8 +78,14 @@ export default function addFriendDetail() {
       <ScrollView className="bg-white">
         <View className="flex justify-center items-center bg-white py-4">
           <Image
-            source={avatar ? { uri: avatar } : require('@/assets/images/friends.png')} // 静态资源路径
+            source={
+              avatar
+                ? { uri: avatar, width: 160, height: 160 }
+                : require('@/assets/images/friends.png')
+            }
             style={{ width: 80, height: 80, borderRadius: 20 }}
+            contentFit="cover"
+            cachePolicy="memory-disk"
             className="inline-block  mb-4"
           />
           <Text className="font-bold text-xl "> {displayName || '未知用户'} </Text>

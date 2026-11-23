@@ -1,37 +1,77 @@
 import { FlashList } from '@shopify/flash-list'
-import { Stack, useLocalSearchParams } from 'expo-router'
+import * as ImagePicker from 'expo-image-picker'
+import { Stack, useFocusEffect, useLocalSearchParams, router } from 'expo-router'
 import { useState, useRef, useMemo, useCallback, useEffect } from 'react'
 import {
-  Image,
   TouchableOpacity,
+  Pressable,
   View,
   Text,
   TextInput,
-  ScrollView,
   KeyboardAvoidingView,
   Platform,
   Alert,
   Keyboard,
+  useWindowDimensions,
 } from 'react-native'
+import Toast from 'react-native-toast-message'
 import { v4 as uuidv4 } from 'uuid'
 
+import ChatComposer from '@/components/chat/ChatComposer'
+import EmojiPanel from '@/components/chat/EmojiPanel'
+import { MessageActionMenuProvider } from '@/components/chat/MessageActionMenu'
 import MessageBubble from '@/components/chat/MessageBubble'
+import MoreActionPanel from '@/components/chat/MoreActionPanel'
+import QuoteDraftBar from '@/components/chat/QuoteDraftBar'
+import { type VoiceSendPayload } from '@/components/chat/VoiceRecordOverlay'
+import { voiceUploadMeta } from '@/components/chat/voiceRecorder'
 import Icons from '@/components/common/Icons'
-import { emojis } from '@/components/emojis'
-import { useUserInfo } from '@/hooks'
+import { useBindActiveChat, useChatDraft, useChatKeyboardLift, useUserInfo } from '@/hooks'
 import { useAppSelector, useAppDispatch } from '@/hooks/useRedux'
 import useWebSocket from '@/hooks/useWebSocket'
-import { useGetMessagesQuery } from '@/services/message.service'
-import { getChatKey, addMessage, clearAllMessages } from '@/store/slices/messages.slice'
-import { WSMessage, SendMessagePayload } from '@/types/message'
-import { screenOptionsHasTitleBack } from '@/utils'
+import { useGetFriendsListQuery } from '@/services'
+import {
+  getChatKey,
+  addMessage,
+  updateMessage,
+  loadOlderMessages,
+  loadMessagesAround,
+} from '@/store/slices/messages.slice'
+import { WSMessage, SendMessagePayload, encodeMediaExtra, encodeVideoExtra } from '@/types/message'
+import { screenOptionsHasTitleBack, plainHeaderItems } from '@/utils'
+import { chatCameraPickerOptions, chatLibraryPickerOptions } from '@/utils/chatMediaPicker'
+import { toPickedImage } from '@/utils/clipboardImage'
+import { prepareChatMedia, yieldToUI } from '@/utils/compressChatMedia'
+import { friendParty } from '@/utils/friendParty'
+import { documentToMediaAsset, mediaKindFromFileName } from '@/utils/mediaFileKind'
+import { buildOutgoingText } from '@/utils/outgoingText'
+import { createVideoThumbnail, uploadVideoCover } from '@/utils/videoThumbnail'
+
 import 'react-native-get-random-values'
+import * as DocumentPicker from 'expo-document-picker'
+
+import {
+  resolvePickedFileName,
+  uploadFileWithProgress,
+  useCreateShareFileMutation,
+  useGetSharedFileMutation,
+} from '@/services/file.service'
 
 // 模块级常量，避免 selector 每次返回新的空数组引用导致不必要的重渲染
 const EMPTY_MESSAGES: WSMessage[] = []
 
 export default function ChatScreen() {
-  const { id, displayName: friendName, avatar: friendAvatar } = useLocalSearchParams()
+  const { fontScale } = useWindowDimensions()
+  const fontScaleCap = Math.min(fontScale, 1.6)
+  const {
+    id,
+    displayName: friendName,
+    avatar: friendAvatar,
+    focusId,
+    focusAt,
+  } = useLocalSearchParams()
+  const focusMessageId = String(Array.isArray(focusId) ? focusId[0] : focusId || '')
+  const focusCreatedAt = Number(Array.isArray(focusAt) ? focusAt[0] : focusAt)
   const friendId = Number(id)
   const dispatch = useAppDispatch()
   const { userInfo } = useUserInfo()
@@ -58,12 +98,15 @@ export default function ChatScreen() {
   const storeMessages = useAppSelector((state: any) => {
     return state.messages?.conversations?.[chatKey] ?? EMPTY_MESSAGES
   })
+  const lastTextSignature = useAppSelector(
+    (state: any) => state.messages?.lastTextSignatures?.[chatKey]?.signature || ''
+  )
   // 合并历史消息和实时消息（通过 id 去重）
   const messages: WSMessage[] = useMemo(() => {
     // const historyMsgs: WSMessage[] = historyData?.data?.list || historyData?.data || []
     const merged = new Map<string, WSMessage>()
     // historyMsgs.forEach(m => merged.set(m.id, m))
-    storeMessages.forEach(m => merged.set(m.id, m))
+    storeMessages.forEach((m: WSMessage) => merged.set(m.id as string, m))
     return Array.from(merged.values()).sort((a, b) => a.createdAt - b.createdAt)
   }, [storeMessages])
 
@@ -71,24 +114,611 @@ export default function ChatScreen() {
   const [showKeyboard, setShowKeyboard] = useState(true)
   const [showEmojiPanel, setShowEmojiPanel] = useState(false)
   const [showMorePanel, setShowMorePanel] = useState(false)
+  const accessoryOpen = showEmojiPanel || showMorePanel
+  const { panelHeight, holdForKeyboard, releaseHold, composerStyle } =
+    useChatKeyboardLift(accessoryOpen)
   const [isManuallyDismissKeyboard, setIsManuallyDismissKeyboard] = useState(false)
+  const [quotedMessage, setQuotedMessage] = useState<WSMessage | null>(null)
+  const [highlightId, setHighlightId] = useState<string | null>(null)
+  const [textSelecting, setTextSelecting] = useState(false)
+  const [voiceHolding, setVoiceHolding] = useState(false)
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flashListRef = useRef<FlashList<any>>(null)
+  const inputRef = useRef<TextInput>(null)
   const historyLoading = false
+  const [createShareFile] = useCreateShareFileMutation()
+  const [getSharedFile] = useGetSharedFileMutation()
+  const token = useAppSelector((state: any) => state.user.token)
+  const { data: friendsData } = useGetFriendsListQuery(undefined, { skip: !token })
 
-  // 好友信息（从好友详情页路由参数传入）
-  const friendInfo = useMemo(
-    () => ({
+  // 路由没带上名字时，用好友列表补。占位文案「好友」不算有效名字。
+  const friendInfo = useMemo(() => {
+    const paramName = Array.isArray(friendName) ? friendName[0] : friendName
+    const paramAvatar = Array.isArray(friendAvatar) ? friendAvatar[0] : friendAvatar
+    const friends = friendsData?.data
+    const found = Array.isArray(friends)
+      ? friends.find(
+          (item: any) => Number(friendParty(item, currentUserId)?.id) === Number(friendId)
+        )
+      : null
+    const listed = found ? friendParty(found, currentUserId) : null
+    const named = paramName && paramName !== '好友' ? paramName : ''
+    return {
       id: id as string,
-      displayName: (friendName as string) || '好友',
-      avatar: (friendAvatar as string) || '',
-    }),
-    [id, friendName, friendAvatar]
-  )
-  const handleSendMessage = useCallback(() => {
-    if (!inputText.trim()) {
-      Alert.alert('提示', '请输入消息内容')
+      displayName: named || listed?.displayName || listed?.nickname || '好友',
+      avatar: paramAvatar || listed?.avatar || '',
+    }
+  }, [id, friendName, friendAvatar, friendsData, currentUserId, friendId])
+
+  useBindActiveChat({
+    ready: currentUserId > 0 && friendId > 0,
+    chatKey,
+    dtype: 'member',
+    peerId: friendId,
+    name: friendInfo.displayName,
+    avatar: friendInfo.avatar,
+  })
+
+  const { clearDraft } = useChatDraft({
+    chatKey,
+    dtype: 'member',
+    peerId: friendId,
+    name: friendInfo.displayName,
+    avatar: friendInfo.avatar,
+    inputText,
+    setInputText,
+  })
+
+  const lastMessageId = messages[messages.length - 1]?.id
+  const lastMessageIdRef = useRef<string | undefined>(undefined)
+  const hasMoreRef = useRef(true)
+  const loadingMoreRef = useRef(false)
+  const didInitialScrollRef = useRef(false)
+  const stickToBottomRef = useRef(true)
+  const pinKeyboardRef = useRef(false)
+  const userDraggedRef = useRef(false)
+  const offsetRef = useRef(0)
+  const blockHistoryRef = useRef(false)
+  const pendingFocusId = useRef('')
+  const consumedFocusId = useRef('')
+  const skipBottomScroll = useRef(false)
+  if (focusMessageId && consumedFocusId.current !== focusMessageId) {
+    pendingFocusId.current = focusMessageId
+  }
+
+  useEffect(() => {
+    hasMoreRef.current = true
+    didInitialScrollRef.current = false
+    lastMessageIdRef.current = undefined
+    stickToBottomRef.current = true
+    pinKeyboardRef.current = false
+    userDraggedRef.current = false
+  }, [chatKey])
+
+  useEffect(() => {
+    let timers: ReturnType<typeof setTimeout>[] = []
+    const clearTimers = () => {
+      timers.forEach(clearTimeout)
+      timers = []
+    }
+    const scroll = () => {
+      if (blockHistoryRef.current || skipBottomScroll.current) return
+      if (!stickToBottomRef.current && !pinKeyboardRef.current) return
+      stickToBottomRef.current = true
+      flashListRef.current?.scrollToEnd({ animated: false })
+    }
+    const arm = () => {
+      if (blockHistoryRef.current || skipBottomScroll.current) return
+      if (!stickToBottomRef.current && !pinKeyboardRef.current) return
+      pinKeyboardRef.current = true
+      clearTimers()
+      scroll()
+      timers = [48, 160, 320].map(ms => setTimeout(scroll, ms))
+      timers.push(
+        setTimeout(() => {
+          pinKeyboardRef.current = false
+        }, 360)
+      )
+    }
+    const disarm = () => {
+      pinKeyboardRef.current = false
+      clearTimers()
+    }
+    const subs = [
+      Keyboard.addListener('keyboardWillShow', arm),
+      Keyboard.addListener('keyboardDidShow', arm),
+      Keyboard.addListener('keyboardWillHide', disarm),
+      Keyboard.addListener('keyboardDidHide', disarm),
+    ]
+    return () => {
+      subs.forEach(sub => sub.remove())
+      disarm()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!focusMessageId || !chatKey || !Number.isFinite(focusCreatedAt)) return
+    if (consumedFocusId.current === focusMessageId) return
+    dispatch(loadMessagesAround({ chatKey, createdAt: focusCreatedAt }))
+  }, [chatKey, dispatch, focusCreatedAt, focusMessageId])
+
+  useEffect(() => {
+    const targetId = pendingFocusId.current
+    if (!targetId) return
+    const index = messages.findIndex(message => String(message.id) === targetId)
+    if (index < 0) return
+    pendingFocusId.current = ''
+    consumedFocusId.current = targetId
+    skipBottomScroll.current = true
+    const frame = requestAnimationFrame(() => {
+      flashListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 })
+      setHighlightId(targetId)
+      if (highlightTimer.current) clearTimeout(highlightTimer.current)
+      highlightTimer.current = setTimeout(() => setHighlightId(null), 1600)
+    })
+    router.setParams({ focusId: '', focusAt: '' })
+    return () => cancelAnimationFrame(frame)
+  }, [messages])
+
+  useEffect(() => {
+    if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) return
+    if (!lastMessageId) return
+    if (!didInitialScrollRef.current) {
+      flashListRef.current?.scrollToEnd({ animated: false })
+      didInitialScrollRef.current = true
+      lastMessageIdRef.current = lastMessageId
       return
     }
+    if (lastMessageIdRef.current !== lastMessageId) {
+      lastMessageIdRef.current = lastMessageId
+      if (stickToBottomRef.current && !blockHistoryRef.current) {
+        flashListRef.current?.scrollToEnd({ animated: true })
+      }
+    }
+  }, [focusMessageId, lastMessageId])
+
+  useEffect(() => {
+    if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) return
+    if (!messages.length || userDraggedRef.current || blockHistoryRef.current) return
+    if (!stickToBottomRef.current) return
+    flashListRef.current?.scrollToEnd({ animated: false })
+  }, [focusMessageId, messages.length])
+
+  const handleQuote = useCallback((message: WSMessage) => {
+    setQuotedMessage(message)
+    setShowKeyboard(true)
+    setShowEmojiPanel(false)
+    setShowMorePanel(false)
+    setTimeout(() => inputRef.current?.focus(), 80)
+  }, [])
+
+  const handleLocateQuote = useCallback(
+    (quoteId: string) => {
+      const index = messages.findIndex(m => String(m.id) === String(quoteId))
+      if (index < 0) {
+        Toast.show({ type: 'error', text2: '找不到原文' })
+        return
+      }
+      flashListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.35 })
+      setHighlightId(String(quoteId))
+      if (highlightTimer.current) clearTimeout(highlightTimer.current)
+      highlightTimer.current = setTimeout(() => setHighlightId(null), 1600)
+    },
+    [messages]
+  )
+
+  const handleLoadOlder = useCallback(async () => {
+    if (!chatKey || !messages.length || loadingMoreRef.current || !hasMoreRef.current) return
+    loadingMoreRef.current = true
+    try {
+      await dispatch(loadOlderMessages({ chatKey, before: messages[0].createdAt })).unwrap()
+      hasMoreRef.current = false
+    } finally {
+      loadingMoreRef.current = false
+    }
+  }, [chatKey, messages, dispatch])
+
+  const sendPickedMedia = useCallback(
+    async (assets: ImagePicker.ImagePickerAsset[]) => {
+      if (!assets?.length) return
+
+      if (!isConnected) {
+        Alert.alert('提示', '网络连接断开，请稍后重试')
+        return
+      }
+
+      const quoteId = quotedMessage?.id
+      if (quoteId) setQuotedMessage(null)
+
+      const pending = assets.map((asset, index) => {
+        const { uri, mimeType, fileName } = asset
+        const messageType: 'image' | 'video' =
+          mimeType?.startsWith('video/') || asset.type === 'video' ? 'video' : 'image'
+        const ext = messageType === 'video' ? 'mp4' : 'jpg'
+        const name = fileName || `${messageType}_${Date.now()}.${ext}`
+        const mediaType = name.split('.').pop()
+        const id = uuidv4()
+        const extra =
+          messageType === 'image' ? encodeMediaExtra(asset.width, asset.height) : undefined
+        const itemQuoteId = index === 0 ? quoteId : undefined
+        const placeholder: WSMessage = {
+          id,
+          createdAt: Math.floor(Date.now() / 1000),
+          destination: friendId,
+          source: currentUserId,
+          dtype: 'member',
+          ctype: 'media',
+          media: {
+            thumbnail: uri,
+            hd: uri,
+            original: uri,
+            type: messageType,
+            mediaType,
+          },
+          extra,
+          uploadStatus: 'uploading',
+          uploadProgress: 0,
+          ...(itemQuoteId ? { quoteId: itemQuoteId } : {}),
+        }
+        dispatch(addMessage(placeholder))
+        return { id, asset, uri, mimeType, name, messageType, mediaType, quoteId: itemQuoteId }
+      })
+
+      flashListRef.current?.scrollToEnd({ animated: true })
+      await yieldToUI()
+
+      for (const item of pending) {
+        const patchBase = {
+          id: item.id,
+          dtype: 'member' as const,
+          destination: friendId,
+          source: currentUserId,
+        }
+        let lastProgress = -1
+        try {
+          const [prepared, cover] = await Promise.all([
+            prepareChatMedia(item.asset),
+            item.messageType === 'video' ? createVideoThumbnail(item.uri) : Promise.resolve(null),
+          ])
+          const uploadUri = prepared.uri
+          const uploadName = prepared.name
+          const uploadMime = prepared.mimeType
+          const preparedMediaType = uploadName.split('.').pop() || item.mediaType
+          const coverSize = {
+            width: cover?.width || prepared.width,
+            height: cover?.height || prepared.height,
+          }
+          const localExtra =
+            item.messageType === 'image'
+              ? encodeMediaExtra(prepared.width, prepared.height)
+              : encodeVideoExtra(coverSize.width, coverSize.height, cover?.uri)
+
+          dispatch(
+            updateMessage({
+              ...patchBase,
+              patch: {
+                extra: localExtra,
+                media: {
+                  thumbnail: uploadUri,
+                  hd: uploadUri,
+                  original: uploadUri,
+                  type: item.messageType,
+                  mediaType: preparedMediaType,
+                },
+              },
+            })
+          )
+
+          const coverUpload =
+            item.messageType === 'video' && cover
+              ? uploadVideoCover(cover, {
+                  token,
+                  createShareFile,
+                  getSharedFile,
+                  shareBody: fileId => ({ fileId, receiverId: friendId }),
+                })
+              : Promise.resolve(undefined)
+
+          const uploadResult = await uploadFileWithProgress({
+            file: { uri: uploadUri, name: uploadName, type: uploadMime } as any,
+            token,
+            onProgress: (progress: number) => {
+              const rounded = Math.round(progress / 5) * 5
+              if (rounded === lastProgress) return
+              lastProgress = rounded
+              dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: rounded } }))
+            },
+          })
+
+          dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: 92 } }))
+
+          const shareResult = await createShareFile({
+            body: {
+              fileId: uploadResult.data.fileId,
+              receiverId: friendId,
+            },
+          }).unwrap()
+
+          const fileDataResult = await getSharedFile({
+            sharedId: shareResult.data.sharedId,
+          })
+
+          const fileUrl: string = fileDataResult.data.data.url
+          const mediaType = fileDataResult.data.data.name?.split('.').pop() || preparedMediaType
+          const thumbnail = fileUrl
+          const coverUrl = await coverUpload
+          const extra =
+            item.messageType === 'image'
+              ? encodeMediaExtra(prepared.width, prepared.height)
+              : encodeVideoExtra(coverSize.width, coverSize.height, coverUrl)
+          const shownExtra =
+            item.messageType === 'video'
+              ? encodeVideoExtra(coverSize.width, coverSize.height, coverUrl || cover?.uri)
+              : extra
+
+          dispatch(
+            updateMessage({
+              ...patchBase,
+              patch: {
+                uploadStatus: 'done',
+                uploadProgress: 100,
+                extra: shownExtra,
+                media: {
+                  thumbnail,
+                  hd: fileUrl,
+                  original: fileUrl,
+                  type: item.messageType,
+                  mediaType,
+                },
+              },
+            })
+          )
+
+          sendMessage({
+            id: item.id,
+            destination: friendId,
+            source: currentUserId,
+            dtype: 'member',
+            ctype: 'media',
+            extra,
+            media: {
+              thumbnail,
+              hd: fileUrl,
+              original: fileUrl,
+              type: item.messageType,
+              mediaType,
+            },
+            ...(item.quoteId ? { quoteId: item.quoteId } : {}),
+          })
+        } catch (err) {
+          __DEV__ && console.warn('[upload] 单文件上传异常:', err)
+          dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+        }
+      }
+    },
+    [
+      isConnected,
+      friendId,
+      currentUserId,
+      token,
+      dispatch,
+      sendMessage,
+      createShareFile,
+      getSharedFile,
+      quotedMessage,
+    ]
+  )
+
+  /**
+   * 选择并上传多个图片/视频
+   * 流程：多选 → 逐个调 uploadFile → 成功后发送 media 消息（乐观更新）
+   */
+  const handleImagesAndVideos = useCallback(async () => {
+    const { granted } = await ImagePicker.requestMediaLibraryPermissionsAsync()
+    if (!granted) {
+      Alert.alert('提示', '需要相册权限才能选择图片或视频')
+      return
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync(chatLibraryPickerOptions)
+
+    if (result.canceled || !result.assets?.length) return
+    await sendPickedMedia(result.assets)
+  }, [sendPickedMedia])
+
+  const handleCamera = useCallback(async () => {
+    const { granted } = await ImagePicker.requestCameraPermissionsAsync()
+    if (!granted) {
+      Alert.alert('提示', '需要相机权限才能拍照或录像')
+      return
+    }
+
+    const result = await ImagePicker.launchCameraAsync(chatCameraPickerOptions)
+
+    if (result.canceled || !result.assets?.length) return
+    await sendPickedMedia(result.assets)
+  }, [sendPickedMedia])
+
+  /**
+   * 选择并发送文件。
+   * 图片、视频后缀走已有的媒体消息；其余仍是文件消息。
+   */
+  const handleFiles = useCallback(async () => {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: '*/*',
+      multiple: true,
+      copyToCacheDirectory: true,
+    })
+    if (result.canceled || !result.assets?.length) return
+
+    if (!isConnected) {
+      Alert.alert('提示', '网络连接断开，请稍后重试')
+      return
+    }
+
+    const quoteId = quotedMessage?.id
+    const mediaAssets: ImagePicker.ImagePickerAsset[] = []
+    const fileAssets: DocumentPicker.DocumentPickerAsset[] = []
+    result.assets.forEach(asset => {
+      const name = resolvePickedFileName(asset)
+      const kind = mediaKindFromFileName(name)
+      if (!kind) {
+        fileAssets.push(asset)
+        return
+      }
+      mediaAssets.push(
+        documentToMediaAsset({
+          uri: asset.uri,
+          name,
+          mimeType: asset.mimeType,
+          size: asset.size,
+          kind,
+        })
+      )
+    })
+
+    if (mediaAssets.length) {
+      await sendPickedMedia(mediaAssets)
+    } else if (quoteId) {
+      setQuotedMessage(null)
+    }
+
+    if (!fileAssets.length) return
+
+    const pending = fileAssets.map((asset, index) => {
+      const name = resolvePickedFileName(asset)
+      const size = asset.size ?? 0
+      const id = uuidv4()
+      const itemQuoteId = mediaAssets.length === 0 && index === 0 ? quoteId : undefined
+      const placeholder: WSMessage = {
+        id,
+        createdAt: Math.floor(Date.now() / 1000),
+        destination: friendId,
+        source: currentUserId,
+        dtype: 'member',
+        ctype: 'file',
+        file: {
+          hash: '',
+          name,
+          size,
+          url: asset.uri,
+        },
+        uploadStatus: 'uploading',
+        uploadProgress: 0,
+        ...(itemQuoteId ? { quoteId: itemQuoteId } : {}),
+      }
+      dispatch(addMessage(placeholder))
+      return {
+        id,
+        uri: asset.uri,
+        mimeType: asset.mimeType || 'application/octet-stream',
+        name,
+        size,
+        quoteId: itemQuoteId,
+      }
+    })
+
+    setTimeout(() => {
+      flashListRef.current?.scrollToEnd({ animated: true })
+    }, 80)
+
+    for (const item of pending) {
+      const patchBase = {
+        id: item.id,
+        dtype: 'member' as const,
+        destination: friendId,
+        source: currentUserId,
+      }
+      let lastProgress = -1
+      try {
+        const uploadResult = await uploadFileWithProgress({
+          file: { uri: item.uri, name: item.name, type: item.mimeType } as any,
+          token,
+          onProgress: (progress: number) => {
+            const rounded = Math.round(progress / 5) * 5
+            if (rounded === lastProgress) return
+            lastProgress = rounded
+            dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: rounded } }))
+          },
+        })
+
+        dispatch(updateMessage({ ...patchBase, patch: { uploadProgress: 92 } }))
+
+        const shareResult = await createShareFile({
+          body: {
+            fileId: uploadResult.data.fileId,
+            receiverId: friendId,
+          },
+        }).unwrap()
+
+        const fileDataResult = await getSharedFile({
+          sharedId: shareResult.data.sharedId,
+        })
+        const fileData = fileDataResult.data.data
+        const fileId = uploadResult.data.fileId
+        const fileUrl: string = fileData.url
+        const fileName: string = item.name || fileData.name
+        const fileSize: number = item.size || fileData.size || 0
+
+        const filePayload = {
+          hash: String(fileId),
+          name: fileName,
+          size: fileSize,
+          url: fileUrl,
+          fileId,
+        }
+
+        dispatch(
+          updateMessage({
+            ...patchBase,
+            patch: {
+              uploadStatus: 'done',
+              uploadProgress: 100,
+              file: filePayload,
+            },
+          })
+        )
+
+        sendMessage({
+          id: item.id,
+          destination: friendId,
+          source: currentUserId,
+          dtype: 'member',
+          ctype: 'file',
+          file: filePayload,
+          ...(item.quoteId ? { quoteId: item.quoteId } : {}),
+        })
+      } catch (err) {
+        __DEV__ && console.warn('[upload] 文件上传异常:', err)
+        dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+      }
+    }
+  }, [
+    isConnected,
+    friendId,
+    currentUserId,
+    token,
+    dispatch,
+    sendMessage,
+    createShareFile,
+    getSharedFile,
+    quotedMessage,
+    sendPickedMedia,
+  ])
+
+  const sendPastedImage = useCallback(
+    (image: Parameters<typeof toPickedImage>[0]) => {
+      if (!isConnected) {
+        Alert.alert('提示', '网络连接断开，请稍后重试')
+        return
+      }
+      sendPickedMedia([toPickedImage(image)])
+    },
+    [isConnected, sendPickedMedia]
+  )
+
+  const handleSendMessage = useCallback(() => {
+    if (!inputText.trim()) return
 
     if (!isConnected) {
       Alert.alert('提示', '网络连接断开，请稍后重试')
@@ -100,8 +730,9 @@ export default function ChatScreen() {
       source: currentUserId,
       dtype: 'member',
       ctype: 'text',
-      text: { content: inputText.trim() },
+      text: buildOutgoingText(inputText.trim(), lastTextSignature),
       id: uuidv4(),
+      ...(quotedMessage?.id ? { quoteId: quotedMessage.id } : {}),
     }
 
     // 乐观更新：发送后立即写入 Redux，服务端回传时 addMessage 内部会通过 id 去重
@@ -113,13 +744,140 @@ export default function ChatScreen() {
 
     sendMessage(payload)
     setInputText('')
+    clearDraft()
+    setQuotedMessage(null)
 
     setTimeout(() => {
       flashListRef.current?.scrollToEnd({ animated: true })
     }, 100)
-  }, [inputText, isConnected, friendId, currentUserId, dispatch, sendMessage])
+  }, [
+    inputText,
+    isConnected,
+    friendId,
+    currentUserId,
+    dispatch,
+    sendMessage,
+    quotedMessage,
+    clearDraft,
+    lastTextSignature,
+  ])
+
+  const handleSendText = useCallback(
+    (content: string) => {
+      const text = content.trim()
+      if (!text) return
+      if (!isConnected) {
+        Alert.alert('提示', '网络连接断开，请稍后重试')
+        return
+      }
+      const payload: SendMessagePayload = {
+        destination: friendId,
+        source: currentUserId,
+        dtype: 'member',
+        ctype: 'text',
+        text: buildOutgoingText(text, lastTextSignature),
+        id: uuidv4(),
+        ...(quotedMessage?.id ? { quoteId: quotedMessage.id } : {}),
+      }
+      dispatch(
+        addMessage({
+          createdAt: Math.floor(Date.now() / 1000),
+          ...payload,
+        })
+      )
+      sendMessage(payload)
+      setQuotedMessage(null)
+      setTimeout(() => {
+        flashListRef.current?.scrollToEnd({ animated: true })
+      }, 100)
+    },
+    [isConnected, friendId, currentUserId, dispatch, sendMessage, quotedMessage, lastTextSignature]
+  )
+
+  const handleSendVoice = useCallback(
+    async ({ uri, duration }: VoiceSendPayload) => {
+      if (!isConnected) {
+        Alert.alert('提示', '网络连接断开，请稍后重试')
+        return
+      }
+      const messageId = uuidv4()
+      const { name, type: mime } = voiceUploadMeta(uri)
+      const quoteId = quotedMessage?.id
+      dispatch(
+        addMessage({
+          id: messageId,
+          createdAt: Math.floor(Date.now() / 1000),
+          destination: friendId,
+          source: currentUserId,
+          dtype: 'member',
+          ctype: 'voice',
+          voice: { url: uri, duration },
+          uploadStatus: 'uploading',
+          uploadProgress: 0,
+          ...(quoteId ? { quoteId } : {}),
+        })
+      )
+      if (quoteId) setQuotedMessage(null)
+      setTimeout(() => flashListRef.current?.scrollToEnd({ animated: true }), 80)
+
+      const patchBase = {
+        id: messageId,
+        dtype: 'member' as const,
+        destination: friendId,
+        source: currentUserId,
+      }
+      try {
+        const uploadResult = await uploadFileWithProgress({
+          file: { uri, name, type: mime } as any,
+          token,
+          onProgress: () => {},
+        })
+        const shareResult = await createShareFile({
+          body: {
+            fileId: uploadResult.data.fileId,
+            receiverId: friendId,
+          },
+        }).unwrap()
+        const fileDataResult = await getSharedFile({
+          sharedId: shareResult.data.sharedId,
+        })
+        const voice = { url: fileDataResult.data.data.url as string, duration }
+        dispatch(
+          updateMessage({
+            ...patchBase,
+            patch: { uploadStatus: 'done', uploadProgress: 100, voice },
+          })
+        )
+        sendMessage({
+          id: messageId,
+          destination: friendId,
+          source: currentUserId,
+          dtype: 'member',
+          ctype: 'voice',
+          voice,
+          ...(quoteId ? { quoteId } : {}),
+        })
+      } catch (err) {
+        __DEV__ && console.warn('[upload] 语音上传异常:', err)
+        dispatch(updateMessage({ ...patchBase, patch: { uploadStatus: 'failed' } }))
+        Toast.show({ type: 'error', text2: '语音发送失败' })
+      }
+    },
+    [
+      isConnected,
+      friendId,
+      currentUserId,
+      token,
+      dispatch,
+      sendMessage,
+      createShareFile,
+      getSharedFile,
+      quotedMessage,
+    ]
+  )
 
   const toggleVoiceInput = () => {
+    Keyboard.dismiss()
     setShowKeyboard(!showKeyboard)
     setShowEmojiPanel(false)
     setShowMorePanel(false)
@@ -127,6 +885,12 @@ export default function ChatScreen() {
   // useEffect(() => {
   //   dispatch(clearAllMessages())  // 清除后删掉这行
   // }, [])
+  const revealBottom = () => {
+    if (!stickToBottomRef.current) return
+    requestAnimationFrame(() => flashListRef.current?.scrollToEnd({ animated: false }))
+    setTimeout(() => flashListRef.current?.scrollToEnd({ animated: false }), 280)
+  }
+
   const toggleEmojiPanel = () => {
     if (showEmojiPanel) {
       setShowEmojiPanel(false)
@@ -136,6 +900,7 @@ export default function ChatScreen() {
       setShowKeyboard(true)
       setShowEmojiPanel(true)
       setShowMorePanel(false)
+      revealBottom()
     }
   }
 
@@ -148,6 +913,7 @@ export default function ChatScreen() {
       setShowKeyboard(true)
       setShowMorePanel(true)
       setShowEmojiPanel(false)
+      revealBottom()
     }
   }
 
@@ -167,16 +933,16 @@ export default function ChatScreen() {
 
   const handleMoreAction = (action: string) => {
     console.log('Selected action:', action)
-    // setShowMorePanel(false)
     switch (action) {
       case 'album':
-        Alert.alert('相册', '打开相册功能')
+        // Alert.alert('相册', '打开相册功能')
+        handleImagesAndVideos()
         break
       case 'camera':
-        Alert.alert('相机', '打开相机功能')
+        handleCamera()
         break
       case 'file':
-        Alert.alert('文件', '打开文件选择')
+        handleFiles()
         break
       case 'voiceCall':
         Alert.alert('语音通话', '发起语音通话')
@@ -186,6 +952,55 @@ export default function ChatScreen() {
         break
     }
   }
+  const holdScrollPosition = useCallback(() => {
+    blockHistoryRef.current = true
+    const offset = offsetRef.current
+    const frame = requestAnimationFrame(() => {
+      flashListRef.current?.scrollToOffset({ offset, animated: false })
+    })
+    const timer = setTimeout(() => {
+      flashListRef.current?.scrollToOffset({ offset, animated: false })
+    }, 120)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  }, [])
+
+  useFocusEffect(
+    useCallback(() => {
+      blockHistoryRef.current = false
+      if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) {
+        if (skipBottomScroll.current && !focusMessageId && !pendingFocusId.current) {
+          skipBottomScroll.current = false
+        }
+      }
+      return () => {
+        blockHistoryRef.current = true
+      }
+    }, [focusMessageId])
+  )
+
+  const goToFriendSetting = () => {
+    holdScrollPosition()
+    router.push({
+      pathname: `/friendDetail/friendSettings/${id}`,
+      params: {
+        displayName: friendInfo.displayName,
+        avatar: friendInfo.avatar,
+      },
+    })
+  }
+
+  const moreButton = (
+    <Pressable className="mr-4" onPress={() => goToFriendSetting()} hitSlop={12}>
+      <Icons.Ionicons
+        name="ellipsis-horizontal"
+        size={Math.round(24 * fontScaleCap)}
+        color="#000"
+      />
+    </Pressable>
+  )
 
   return (
     <>
@@ -193,244 +1008,193 @@ export default function ChatScreen() {
         options={{
           ...screenOptionsHasTitleBack,
           title: friendInfo.displayName,
-          headerRight: () => (
-            <TouchableOpacity className="mr-4" onPress={() => {}}>
-              <Icons.Ionicons name="ellipsis-horizontal" size={24} color="#000" />
-            </TouchableOpacity>
-          ),
+          gestureEnabled: !voiceHolding,
+          fullScreenGestureEnabled:
+            !voiceHolding && Platform.OS === 'ios' && Number(Platform.Version) >= 26,
+          headerRight: () => moreButton,
+          unstable_headerRightItems: () => plainHeaderItems(moreButton),
         }}
       />
 
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        enabled={!accessoryOpen}
         className="flex-1 bg-white"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
-        <View className="flex-1 justify-end">
-          <FlashList
-            ref={flashListRef}
-            data={messages}
-            extraData={messages.length}
-            keyExtractor={item => item.id}
-            renderItem={({ item }) => (
-              <MessageBubble
-                message={item}
-                currentUserId={currentUserId}
-                currentUserAvatar={currentUserAvatar}
-                friendAvatar={friendInfo.avatar}
-                allMessages={messages}
-              />
-            )}
-            estimatedItemSize={80}
-            contentContainerStyle={{
-              paddingTop: 10,
-              paddingBottom: 10,
-            }}
-            onContentSizeChange={() => {
-              flashListRef.current?.scrollToEnd({ animated: false })
-            }}
-            ListEmptyComponent={
-              historyLoading ? (
-                <View className="items-center py-10">
-                  <Text className="text-gray-400">加载中...</Text>
-                </View>
-              ) : (
-                <View className="items-center py-10">
-                  <Text className="text-gray-400">暂无消息记录</Text>
-                </View>
-              )
-            }
-          />
-
-          <View className="bg-white px-4 py-2 pb-10">
-            <View className="flex-row items-center bg-[#f5f5f5] rounded-xl">
-              <TouchableOpacity className="p-2" onPress={handleVoicePress}>
-                <Image
-                  source={
-                    showKeyboard
-                      ? require('@/assets/images/icon-keyboard.png')
-                      : require('@/assets/images/icon-voice.png')
+        <MessageActionMenuProvider onTextSelectingChange={setTextSelecting}>
+          <View className="flex-1">
+            <FlashList
+              ref={flashListRef}
+              data={messages}
+              scrollEnabled={!textSelecting}
+              style={{ flex: 1 }}
+              extraData={`${messages
+                .map(
+                  m => `${m.id}:${m.uploadStatus ?? ''}:${m.uploadProgress ?? ''}:${m.extra ?? ''}`
+                )
+                .join('|')}|${highlightId ?? ''}`}
+              keyExtractor={item => item.id}
+              renderItem={({ item }) => (
+                <MessageBubble
+                  message={item}
+                  currentUserId={currentUserId}
+                  currentUserAvatar={currentUserAvatar}
+                  senderAvatar={friendInfo.avatar}
+                  allMessages={messages}
+                  getSenderName={userId =>
+                    userId === currentUserId ? '我' : friendInfo.displayName
                   }
-                  style={{ width: 24, height: 24 }}
-                />
-              </TouchableOpacity>
-              {showKeyboard ? (
-                <TextInput
-                  className="flex-1 mx-2 px-4 bg-gray-100  rounded-full"
-                  placeholder="发消息..."
-                  value={inputText}
-                  onChangeText={setInputText}
-                  multiline={false}
-                  maxLength={500}
-                  returnKeyType="send"
-                  blurOnSubmit={false}
-                  onSubmitEditing={handleSendMessage}
-                  textAlignVertical="center"
-                  style={{
-                    minHeight: 44,
-                    textAlignVertical: 'center',
-                    lineHeight: 20,
-                    padding: 0,
-                    fontSize: 16,
+                  onQuote={handleQuote}
+                  onLocateQuote={handleLocateQuote}
+                  onAvatarPress={() => {
+                    holdScrollPosition()
+                    const isMine = item.source === currentUserId
+                    router.push({
+                      pathname: `/friendDetail/${isMine ? currentUserId : friendId}`,
+                      params: {
+                        displayName: isMine
+                          ? userInfo?.displayName || '我'
+                          : friendInfo.displayName,
+                        avatar: isMine ? currentUserAvatar : friendInfo.avatar,
+                      },
+                    })
                   }}
-                  onFocus={() => {
-                    setIsManuallyDismissKeyboard(false)
-                    setShowKeyboard(true)
+                  highlighted={highlightId != null && String(item.id) === highlightId}
+                />
+              )}
+              onScrollToIndexFailed={({ index }) => {
+                flashListRef.current?.scrollToOffset({
+                  offset: Math.max(0, index * 80),
+                  animated: true,
+                })
+              }}
+              estimatedItemSize={80}
+              scrollsToTop={false}
+              onLayout={() => {
+                if (!pinKeyboardRef.current || blockHistoryRef.current || skipBottomScroll.current)
+                  return
+                requestAnimationFrame(() => {
+                  if (
+                    !pinKeyboardRef.current ||
+                    blockHistoryRef.current ||
+                    skipBottomScroll.current
+                  )
+                    return
+                  stickToBottomRef.current = true
+                  flashListRef.current?.scrollToEnd({ animated: false })
+                })
+              }}
+              contentContainerStyle={{
+                paddingTop: 10,
+                paddingBottom: 10,
+              }}
+              onScroll={event => {
+                const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+                offsetRef.current = contentOffset.y
+                if (!userDraggedRef.current || blockHistoryRef.current) return
+                if (pinKeyboardRef.current) {
+                  stickToBottomRef.current = true
+                  return
+                }
+                const distanceFromBottom =
+                  contentSize.height - layoutMeasurement.height - contentOffset.y
+                stickToBottomRef.current = distanceFromBottom < 120
+              }}
+              scrollEventThrottle={64}
+              onScrollBeginDrag={() => {
+                userDraggedRef.current = true
+                pinKeyboardRef.current = false
+                inputRef.current?.blur()
+              }}
+              onStartReached={() => {
+                if (blockHistoryRef.current) return
+                handleLoadOlder()
+              }}
+              onStartReachedThreshold={0.1}
+              onContentSizeChange={() => {
+                if (blockHistoryRef.current) {
+                  flashListRef.current?.scrollToOffset({
+                    offset: offsetRef.current,
+                    animated: false,
+                  })
+                  return
+                }
+                if (pendingFocusId.current || focusMessageId || skipBottomScroll.current) return
+                if (!didInitialScrollRef.current && messages.length) {
+                  flashListRef.current?.scrollToEnd({ animated: false })
+                }
+              }}
+              ListEmptyComponent={
+                historyLoading ? (
+                  <View className="items-center py-10">
+                    <Text className="text-gray-400">加载中...</Text>
+                  </View>
+                ) : (
+                  <View className="items-center py-10">
+                    <Text className="text-gray-400">暂无消息记录</Text>
+                  </View>
+                )
+              }
+            />
+
+            <View className="bg-white px-4 py-2" style={composerStyle}>
+              {quotedMessage ? (
+                <QuoteDraftBar
+                  message={quotedMessage}
+                  senderName={
+                    quotedMessage.source === currentUserId ? '我' : friendInfo.displayName
+                  }
+                  onClear={() => setQuotedMessage(null)}
+                />
+              ) : null}
+              <ChatComposer
+                ref={inputRef}
+                value={inputText}
+                onChangeText={setInputText}
+                onSend={handleSendMessage}
+                onSendText={handleSendText}
+                onSendVoice={handleSendVoice}
+                onSendPastedImage={sendPastedImage}
+                onHoldingChange={setVoiceHolding}
+                showKeyboard={showKeyboard}
+                onVoicePress={handleVoicePress}
+                onEmojiPress={toggleEmojiPanel}
+                onMorePress={toggleMorePanel}
+                onFocus={() => {
+                  if (showEmojiPanel || showMorePanel) holdForKeyboard()
+                  setIsManuallyDismissKeyboard(false)
+                  setShowKeyboard(true)
+                  setShowEmojiPanel(false)
+                  setShowMorePanel(false)
+                  if (stickToBottomRef.current) return
+                  stickToBottomRef.current = true
+                  flashListRef.current?.scrollToEnd({ animated: true })
+                  setTimeout(() => {
+                    stickToBottomRef.current = true
+                    flashListRef.current?.scrollToEnd({ animated: false })
+                  }, 280)
+                }}
+                onBlur={() => {
+                  releaseHold()
+                  if (!isManuallyDismissKeyboard) {
                     setShowEmojiPanel(false)
                     setShowMorePanel(false)
-                  }}
-                  onBlur={() => {
-                    if (!isManuallyDismissKeyboard) {
-                      setShowEmojiPanel(false)
-                      setShowMorePanel(false)
-                    }
-                    setIsManuallyDismissKeyboard(false)
-                  }}
-                />
-              ) : (
-                <TouchableOpacity
-                  className="flex-1 mx-2 px-4 py-3 bg-gray-100 rounded-full items-center justify-center"
-                  onPressIn={() => console.log('开始录音')}
-                  onPressOut={() => console.log('结束录音')}
-                >
-                  <Text className="text-gray-600 text-base font-medium">按住 说话</Text>
-                </TouchableOpacity>
+                  }
+                  setIsManuallyDismissKeyboard(false)
+                }}
+              />
+
+              {showEmojiPanel && (
+                <EmojiPanel style={{ height: panelHeight }} onSelect={handleEmojiSelect} />
               )}
 
-              <TouchableOpacity className="p-2" onPress={toggleEmojiPanel}>
-                <Image
-                  source={require('@/assets/images/icon-smiling.png')}
-                  style={{ width: 24, height: 24 }}
-                />
-              </TouchableOpacity>
-
-              <TouchableOpacity className="p-2" onPress={toggleMorePanel}>
-                <Image
-                  source={require('@/assets/images/icon-add.png')}
-                  style={{ width: 24, height: 24 }}
-                />
-              </TouchableOpacity>
+              {showMorePanel && (
+                <MoreActionPanel style={{ height: panelHeight }} onSelect={handleMoreAction} />
+              )}
             </View>
-
-            {showEmojiPanel && (
-              <View className="bg-white py-2  mt-1" style={{ maxHeight: 200 }}>
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  contentContainerStyle={{ paddingHorizontal: 2 }}
-                >
-                  <View className="flex-row flex-wrap" style={{ width: '100%' }}>
-                    {emojis.map((emoji, index) => (
-                      <TouchableOpacity
-                        key={index}
-                        className="p-2"
-                        onPress={() => handleEmojiSelect(emoji)}
-                        style={{
-                          width: '12.5%',
-                          aspectRatio: 1,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <Text className="text-2xl">{emoji}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </ScrollView>
-              </View>
-            )}
-
-            {showMorePanel && (
-              <View className="bg-white py-6  mt-1" style={{ maxHeight: 200 }}>
-                <View className="flex-row flex-wrap justify-space-between">
-                  <TouchableOpacity
-                    className="items-center mb-4"
-                    style={{ width: '25%' }}
-                    onPress={() => handleMoreAction('album')}
-                  >
-                    <View
-                      className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                      style={{ width: 60, height: 60 }}
-                    >
-                      <Image
-                        source={require('@/assets/images/icon-images.png')}
-                        style={{ width: 28, height: 25 }}
-                      />
-                    </View>
-                    <Text className="text-xs text-[#9B9B9B]">相册</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    className="items-center mb-4"
-                    style={{ width: '25%' }}
-                    onPress={() => handleMoreAction('camera')}
-                  >
-                    <View
-                      className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                      style={{ width: 60, height: 60 }}
-                    >
-                      <Image
-                        source={require('@/assets/images/icon-camera.png')}
-                        style={{ width: 26, height: 26 }}
-                      />
-                    </View>
-                    <Text className="text-xs text-[#9B9B9B]">相机</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    className="items-center mb-4"
-                    style={{ width: '25%' }}
-                    onPress={() => handleMoreAction('file')}
-                  >
-                    <View
-                      className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                      style={{ width: 60, height: 60 }}
-                    >
-                      <Image
-                        source={require('@/assets/images/icon-folder.png')}
-                        style={{ width: 28, height: 25 }}
-                      />
-                    </View>
-                    <Text className="text-xs text-[#9B9B9B]">文件</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    className="items-center mb-4"
-                    style={{ width: '25%' }}
-                    onPress={() => handleMoreAction('voiceCall')}
-                  >
-                    <View
-                      className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                      style={{ width: 60, height: 60 }}
-                    >
-                      <Image
-                        source={require('@/assets/images/icon-phone.png')}
-                        style={{ width: 28, height: 25 }}
-                      />
-                    </View>
-                    <Text className="text-xs text-[#9B9B9B]">语音通话</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    className="items-center mb-4"
-                    style={{ width: '25%' }}
-                    onPress={() => handleMoreAction('live')}
-                  >
-                    <View
-                      className="  bg-[#F5F5F5] rounded-2xl items-center justify-center mb-2"
-                      style={{ width: 60, height: 60 }}
-                    >
-                      <Image
-                        source={require('@/assets/images/icon-play-circle.png')}
-                        style={{ width: 28, height: 25 }}
-                      />
-                    </View>
-                    <Text className="text-xs text-[#9B9B9B]">发送直播</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
           </View>
-        </View>
+        </MessageActionMenuProvider>
       </KeyboardAvoidingView>
     </>
   )

@@ -27,6 +27,7 @@ export default function PhoneInputField(props) {
       <PhoneInput
         value={field?.value}
         placeholder={placeholder}
+        placeholderTextColor="#9CA3AF"
         onChangePhoneNumber={onChangeHandler}
         defaultCountry="CN"
         selectedCountry={selectedCountry}
@@ -51,4 +52,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     justifyContent: 'center',
   },
+  input: {
+    color: '#111111',
+  },
+  caretColor: '#111111',
 })

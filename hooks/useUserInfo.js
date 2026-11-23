@@ -13,6 +13,7 @@ export default function useUserInfo() {
 
   const { data, isLoading, error, isError } = useGetUserInfoQuery(undefined, {
     skip: !isVerify,
+    refetchOnMountOrArgChange: true,
   })
 
   const isLoginVerify = !isVerify ? false : isLoading ? false : !!data?.data

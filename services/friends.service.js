@@ -38,7 +38,7 @@ export const friendsApiSlice = apiSlice.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['AddFriends'],
+      invalidatesTags: ['AddFriends', 'Friends'],
     }),
     postNewFriendsRequest: builder.mutation({
       query: ({ body }) => ({

@@ -1,8 +1,9 @@
 import { yupResolver } from '@hookform/resolvers/yup'
+import { Image } from 'expo-image'
 import { Link, Stack, useRouter } from 'expo-router'
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
-import { Text, View, Image, TouchableOpacity } from 'react-native'
+import { Text, View, TouchableOpacity } from 'react-native'
 
 import {
   LoginBtn,
@@ -53,10 +54,10 @@ export default function LoginScreen() {
     }
   }
 
-  const onSuccess = () => {
+  const onSuccess = async () => {
     console.log('data', data)
 
-    dispatch(userLogin(data.data.token))
+    await dispatch(userLogin(data.data.token)).unwrap()
     router.replace('/')
   }
 
@@ -123,15 +124,15 @@ export default function LoginScreen() {
           </View>
           <View className="w-full  flex justify-center items-center">
             <Button
-              className="w-50 bg-transparent border-[#000]/5 border-2 h-14 px-6"
+              className="w-50 bg-transparent border-[#000]/5 border-2 h-15 px-6"
               onPress={() => {
                 router.push('/login')
               }}
             >
-              <View className="flex-row justify-center items-center">
+              <View className="flex-row justify-center items-center py-0.5">
                 <Image
                   source={require('@/assets/images/password.png')} // 静态资源路径
-                  style={{ width: 36, height: 36 }}
+                  style={{ width: 30, height: 30 }}
                   className="inline-block"
                 />
                 <Text className="text-[#848484] text-lg ml-4">密码登陆</Text>

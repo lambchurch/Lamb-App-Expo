@@ -20,15 +20,13 @@ const persistConfig = {
   storage: AsyncStorage,
 }
 
-const userPersistedReducer = persistReducer(persistConfig, userReducer)
 const friendsPersistedReducer = persistReducer(persistConfig, friendsReducer)
-const messagesPersistedReducer = persistReducer(persistConfig, messagesReducer)
 
 export const store = configureStore({
   reducer: {
-    user: userPersistedReducer,
+    user: userReducer,
     friends: friendsPersistedReducer,
-    messages: messagesPersistedReducer,
+    messages: messagesReducer,
     [apiSlice.reducerPath]: apiSlice.reducer,
   },
   middleware: getDefaultMiddleware =>

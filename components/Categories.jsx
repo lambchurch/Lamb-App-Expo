@@ -1,7 +1,8 @@
 import { FlashList } from '@shopify/flash-list'
 import { Link } from 'expo-router'
 import React from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
+import { Image } from 'expo-image'
+import { Pressable, Text, View } from 'react-native'
 
 import FeedSectionContainer from './common/FeedSectionContainer'
 
@@ -31,8 +32,12 @@ export default function Categories(props) {
                     key={index}
                     source={{
                       uri: item.image,
+                      width: 112,
+                      height: 112,
                     }}
                     className="w-full h-full"
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
                   />
                 </View>
                 <Text className="text-gray-700">{item.name}</Text>

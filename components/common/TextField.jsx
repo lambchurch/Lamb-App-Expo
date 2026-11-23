@@ -31,8 +31,12 @@ export default function TextField(props) {
         onBlur={field.onBlur}
         onChangeText={onChangeHandler}
         ref={field.ref}
+        placeholderTextColor="#9CA3AF"
         {...inputProps}
-        style={{ marginTop: 10, backgroundColor: 'rgba(217,217,217,0.3)' }}
+        style={[
+          { marginTop: 10, backgroundColor: 'rgba(217,217,217,0.3)', color: '#111111' },
+          inputProps.style,
+        ]}
       />
       <DisplayError errors={errors} />
     </View>

@@ -1,34 +1,32 @@
 import { FlashList } from '@shopify/flash-list'
+import { Image } from 'expo-image'
 import { Stack, useRouter } from 'expo-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Image, TouchableOpacity, View, Text, SectionList } from 'react-native'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { RefreshControl, TouchableOpacity, View, Text } from 'react-native'
 
 import { LoginBtn, ShowWrapper, Search } from '@/components'
 import Icons from '@/components/common/Icons'
-import { useVerify, useAppDispatch, useAddFriendsInfo } from '@/hooks'
-import { useGetAddFriendsListQuery, useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
+import { useVerify, useAppDispatch, useAddFriendsInfo, useUserInfo } from '@/hooks'
+import { useGetFriendsListQuery, useGetGroupListQuery } from '@/services'
 import { screenOptionsHasTitle, getFirstLetter } from '@/utils'
+import { friendParty } from '@/utils/friendParty'
 
 export default function FriendsScreen() {
   const router = useRouter()
   const dispatch = useAppDispatch()
   const isVerify = useVerify()
+  const { userInfo } = useUserInfo()
+  const selfId = userInfo?.userId
   const flashListRef = useRef<FlashList<any>>(null)
-  // const [isVerify, setIsVerify] = useState(true)
-  const { data: friendData, isLoading: isFriendloading } = useGetFriendsListQuery(undefined, {
+  const [refreshing, setRefreshing] = useState(false)
+  const { data: friendData, refetch: refetchFriends } = useGetFriendsListQuery(undefined, {
     skip: !isVerify, //没有验证则不发送请求
   })
-  const {
-    data: groupData,
-    isLoading,
-    error,
-    isError,
-    isSuccess,
-  } = useGetGroupListQuery(undefined, {
+  const { data: groupData, refetch: refetchGroups } = useGetGroupListQuery(undefined, {
     skip: !isVerify, //没有验证则不发送请求
   })
   //統計待處理的個數
-  const { addFriendsList: addfriendData } = useAddFriendsInfo()
+  const { addFriendsList: addfriendData, refetch: refetchAddFriends } = useAddFriendsInfo()
 
   const groupsList = useMemo(() => {
     if (!groupData?.data || !Array.isArray(groupData.data)) {
@@ -40,6 +38,7 @@ export default function FriendsScreen() {
       title: '我的群组',
     })
     groupData.data
+      .slice()
       .sort((a, b) => {
         const nameA = a.name || ''
         const nameB = b.name || ''
@@ -67,12 +66,13 @@ export default function FriendsScreen() {
     const groups: { [key: string]: any[] } = {}
 
     friendData.data.forEach((friend: any) => {
-      const friendInfo = friend.contactee
+      const friendInfo = friendParty(friend, selfId)
+      if (selfId != null && Number(friendInfo?.id) === Number(selfId)) return
       const firstLetter = getFirstLetter(friendInfo.displayName || friendInfo.nickname || '未知')
       if (!groups[firstLetter]) {
         groups[firstLetter] = []
       }
-      groups[firstLetter].push(friend)
+      groups[firstLetter].push({ ...friend, party: friendInfo })
     })
 
     // 转换为数组并排序
@@ -81,27 +81,23 @@ export default function FriendsScreen() {
       .map(letter => ({
         title: letter,
         data: groups[letter].sort((a, b) => {
-          const nameA = a.contactee.displayName || a.contactee.nickname || ''
-          const nameB = b.contactee.displayName || b.contactee.nickname || ''
+          const nameA = a.party?.displayName || a.party?.nickname || ''
+          const nameB = b.party?.displayName || b.party?.nickname || ''
           return nameA.localeCompare(nameB)
         }),
       }))
 
     return sortedGroups
-  }, [friendData])
+  }, [friendData, selfId])
   // 处理数据生成索引和表头
-  const { flatListData, stickyHeaderIndices, groupIndexMap } = useMemo(() => {
+  const { flatListData, groupIndexMap } = useMemo(() => {
     const flatData: any[] = []
-    const headerIndices: number[] = []
     const indexMap: { [key: string]: number } = {}
     let currentIndex = 0
 
     // 先处理群组数据
     if (groupsList.length > 0) {
-      groupsList.forEach((group, index) => {
-        if (group.type === 'header') {
-          headerIndices.push(currentIndex)
-        }
+      groupsList.forEach(group => {
         flatData.push(group)
         currentIndex++
       })
@@ -109,16 +105,13 @@ export default function FriendsScreen() {
 
     // 再处理好友数据
     groupedFriends.forEach(group => {
-      // 添加分组标题（记录索引位置）
       indexMap[group.title] = currentIndex
       flatData.push({
         type: 'header',
         title: group.title,
       })
-      headerIndices.push(currentIndex)
       currentIndex++
 
-      // 添加分组内的项目
       group.data.forEach(friend => {
         flatData.push({
           type: 'item',
@@ -129,12 +122,8 @@ export default function FriendsScreen() {
       })
     })
 
-    // 确保索引数组按升序排列
-    const sortedHeaderIndices = [...headerIndices].sort((a, b) => a - b)
-
     return {
       flatListData: flatData,
-      stickyHeaderIndices: sortedHeaderIndices,
       groupIndexMap: indexMap,
     }
   }, [groupedFriends, groupsList])
@@ -176,8 +165,14 @@ export default function FriendsScreen() {
       },
     })
   }
-  const goToGroupDetails = (index: number) => {
-    router.push(`/groupDetail/${index}`)
+  const goToGroupChat = (group: { id: number; name?: string; avatar?: string }) => {
+    router.push({
+      pathname: `/chats/groups/${group.id}`,
+      params: {
+        name: group.name || '群聊',
+        avatar: group.avatar || '',
+      },
+    })
   }
   const goToAddFriends = () => {
     router.push(`/addFriendDetail`)
@@ -185,6 +180,14 @@ export default function FriendsScreen() {
   const goToAddFriendSearch = () => {
     router.push(`/addFriendSearch`)
   }
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      await Promise.all([refetchFriends(), refetchGroups(), refetchAddFriends()])
+    } finally {
+      setRefreshing(false)
+    }
+  }, [refetchFriends, refetchGroups, refetchAddFriends])
   return (
     <>
       <Stack.Screen
@@ -193,12 +196,15 @@ export default function FriendsScreen() {
           title: '好友',
         }}
       />
-      <View className="flex flex-row px-4 bg-white">
-        <View className="w-11/12">
-          <Search className="flex-1" onPress={() => router.push('/search')} />
+      <View className="flex-row items-center bg-white px-4">
+        <View className="flex-1">
+          <Search onPress={() => router.push('/search')} />
         </View>
-        <TouchableOpacity onPress={() => goToAddFriendSearch()}>
-          <Icons.Feather name="user-plus" size={28} className="icon text-[#1677FF] ml-2" />
+        <TouchableOpacity
+          className="ml-2 h-9 w-9 items-center justify-center"
+          onPress={() => goToAddFriendSearch()}
+        >
+          <Icons.Feather name="user-plus" size={28} color="#1677FF" />
         </TouchableOpacity>
       </View>
       {addfriendData?.data?.items.length > 0 && (
@@ -207,16 +213,13 @@ export default function FriendsScreen() {
             <View className="flex-row items-center">
               <Image
                 className="rounded-lg"
-                style={{ width: 36, height: 36 }}
+                style={{ width: 45, height: 45 }}
                 source={require('@/assets/images/friends.png')}
               />
               <Text className="ml-4">新的朋友</Text>
             </View>
-            <View
-              className="rounded-full bg-[#1677FF] items-center justify-center"
-              style={{ width: 18, height: 18 }}
-            >
-              <Text className="text-white">{addfriendData.data?.items.length}</Text>
+            <View className="min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#1677FF] px-1">
+              <Text className="text-xs text-white">{addfriendData.data?.items.length}</Text>
             </View>
           </View>
         </TouchableOpacity>
@@ -225,34 +228,46 @@ export default function FriendsScreen() {
         <FlashList
           data={flatListData}
           ref={flashListRef}
-          renderItem={({ item, index }) => {
+          keyExtractor={(item, index) => {
+            if (item.type === 'header') return `header-${item.title}-${index}`
+            if (item.key === 'group') return `group-${item.data?.id ?? index}`
+            if (item.key === 'friends') {
+              return `friend-${item.data?.party?.id ?? item.data?.contactee?.id ?? item.data?.id ?? index}`
+            }
+            return `row-${index}`
+          }}
+          getItemType={item => item.type}
+          renderItem={({ item }) => {
             if (item.type === 'header') {
               return (
-                <View className="text-[#737373] bg-[#fafbfc] px-4 py-3 text-xs">
-                  <Text className="font-medium">{item.title}</Text>
+                <View className="bg-[#fafbfc] px-4 py-3">
+                  <Text className="text-xs font-medium text-[#737373]">{item.title}</Text>
                 </View>
               )
             }
             if (item.type === 'item' && item.key == 'friends') {
+              const person = item.data.party || friendParty(item.data, selfId)
               return (
                 <TouchableOpacity
                   className="flex flex-row px-4 items-center bg-white"
-                  onPress={() => goToFriendsDetails(item.data.contactee)}
+                  onPress={() => goToFriendsDetails(person)}
                 >
                   <Image
                     className="rounded-lg my-2"
-                    style={{ width: 36, height: 36 }}
+                    style={{ width: 45, height: 45 }}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={person.avatar || `friend-${person.id}`}
+                    placeholder={require('@/assets/images/friends.png')}
                     source={
-                      item.data.avatar
-                        ? { uri: item.data.contactee.avatar }
+                      person.avatar
+                        ? { uri: person.avatar, width: 72, height: 72 }
                         : require('@/assets/images/friends.png')
                     }
                   />
-                  <View className="flex-1 h-14 flex-row items-center ml-4 border-b border-[#000]/5">
-                    <Text className="text-base">
-                      {item.data.contactee.displayName ||
-                        item.data.contactee.nickname ||
-                        '未知好友'}
+                  <View className="ml-4 min-h-[56px] flex-1 flex-row items-center border-b border-[#000]/5">
+                    <Text className="flex-1 text-base" numberOfLines={1}>
+                      {person.displayName || person.nickname || '未知好友'}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -262,26 +277,33 @@ export default function FriendsScreen() {
               return (
                 <TouchableOpacity
                   className="flex flex-row px-4 items-center bg-white"
-                  onPress={() => goToGroupDetails(item.data.id)}
+                  onPress={() => goToGroupChat(item.data)}
                 >
                   <Image
                     className="rounded-lg my-2"
-                    style={{ width: 36, height: 36 }}
+                    style={{ width: 45, height: 45 }}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={item.data.avatar || `group-${item.data.id}`}
+                    placeholder={require('@/assets/images/friends.png')}
                     source={
                       item.data.avatar
-                        ? { uri: item.data.avatar }
+                        ? { uri: item.data.avatar, width: 72, height: 72 }
                         : require('@/assets/images/friends.png')
                     }
                   />
-                  <View className="flex-1 h-14 flex-row items-center ml-4 border-b border-[#000]/5">
-                    <Text className="text-base">{item.data.name || '未知群组'}</Text>
+                  <View className="ml-4 min-h-[56px] flex-1 flex-row items-center border-b border-[#000]/5">
+                    <Text className="flex-1 text-base" numberOfLines={1}>
+                      {item.data.name || '未知群组'}
+                    </Text>
                   </View>
                 </TouchableOpacity>
               )
             }
+            return null
           }}
-          stickyHeaderIndices={stickyHeaderIndices} // 分组头的索引
           estimatedItemSize={50}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         />
         {/* 右侧字母索引 */}
         {groupedFriends.length > 0 && renderIndexList()}

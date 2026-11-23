@@ -6,9 +6,10 @@ import { WSMessage } from '@/types/message'
 interface Props {
   message: WSMessage
   isMine: boolean
+  onLongPress?: () => void
 }
 
-export default function LinkMessage({ message, isMine }: Props) {
+export default function LinkMessage({ message, isMine, onLongPress }: Props) {
   const link = message.link
   if (!link) return null
 
@@ -19,7 +20,12 @@ export default function LinkMessage({ message, isMine }: Props) {
   }
 
   return (
-    <TouchableOpacity onPress={handleOpen} style={{ minWidth: 200, maxWidth: 260 }}>
+    <TouchableOpacity
+      onPress={handleOpen}
+      onLongPress={onLongPress}
+      delayLongPress={350}
+      style={{ minWidth: 200, maxWidth: 260 }}
+    >
       <View className={`rounded-lg overflow-hidden ${isMine ? 'bg-white/10' : 'bg-gray-100'}`}>
         <View className="px-3 py-2.5">
           <View className="flex-row items-center mb-1">
